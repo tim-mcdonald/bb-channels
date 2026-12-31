@@ -6,10 +6,9 @@ What changed for people who use Hearth. The format follows [Keep a Changelog](ht
 
 ### Added
 
-- **Inbox:** one list above Tasks of what waits for you. **Needs you** has questions, failed and stopped work, and reviews that failed. **Ready to look at** has finished tasks and new reviews. **For your information** has new replies and what automatic reviews left alone. Its number is the one in bb's sidebar too.
-- Each reviewed change in the Inbox shows its risk and why. Fixed rules set the lowest it can be: sign-in, secrets, data migrations, infrastructure, build and agent settings, lock files, big changes, failing checks, forks and open findings are never low. The reviewer can only raise it.
-- Hearth notes which changes it would have approved, and shows how often you asked for changes in those. It never approves or merges by itself.
-- The numbers on **Tasks** and **Reviews** in the sidebar are gone. The Inbox has them.
+- Risk labels: a coding task that waits for your review shows **Low**, **Medium**, **High** or **Critical risk**, in the task list and on its page, and so do the reviews on the **Reviews** page. Fixed rules set the lowest it can be: sign-in, secrets, data migrations, infrastructure, build and agent settings, lock files, big changes, failing checks, forks and open findings are never low. The reviewer can only raise it, and the review says why.
+- Hearth notes which changes it would have approved, and the **Reviews** page shows how often you asked for changes in those. It never approves or merges by itself.
+- A review that failed and that you have not seen is counted on **Reviews** too. bb's sidebar number now includes new and failed reviews.
 - Proof of done: a coding task's Changes has a new part, **Done when**. The reviewer turns what you asked for into a few checks: a command, a picture of a page in the running app, or something to read in the code. Hearth carries them out and shows for each whether it is proven, with the output, the picture or the line. What could not be checked never counts as proven. You can change the checks, and the agent that does the work cannot.
 - A channel's Settings has a new switch, **Prove that tasks are done**, off at first. Each new coding task then gets checks, and its work is reviewed and checked when the agent hands it in. You agree to the checks before they run, unless the channel has full access.
 - **Ship** sends failed checks back to the agent, and stops when a check could not be proven.

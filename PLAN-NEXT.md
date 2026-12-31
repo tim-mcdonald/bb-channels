@@ -9,11 +9,12 @@ Written 2026-12-31 from the products' own docs, T3 Code's source at `dc645127`, 
 1. A request or a task comes in by itself, or from a suggestion.
 2. It agrees on what "done" means before work starts.
 3. Hearth, not the agent, collects the proof.
-4. One inbox shows what needs a decision, with its risk and proof.
+4. Lists and reviews show what needs a decision, with its risk and proof.
 5. The user decides. Hearth never merges and never approves in the user's name.
 
 ## Rules for all parts
 
+- **A new feature goes on a page people already know,** unless it has no natural home.
 - **Nothing outsiders write starts work.** An issue or comment by a stranger can become a suggestion, never a running task.
 - **Nothing is sent without a press.** Reviews and approvals go out under the user's name.
 - **Everything automatic has a limit and a reason.** It is off at first, counts against a daily limit, obeys "Pause all", and says why it skipped something.
@@ -44,12 +45,12 @@ Switch on a repository and its new requests are reviewed. See "Automatic reviews
 - Findings show as open, being fixed, fixed, dismissed or outdated, across rounds. Moved code is shown as moved.
 - Reviewers with a name and their own rules, such as security or database, for chosen paths.
 
-### 4. Inbox (this branch)
+### 4. Risk labels (this branch)
 
-- One list with three groups: needs you, ready to look at, for your information. It joins questions, finished tasks, reviews and stopped work, and replaces separate counts.
+- A task that waits for review and every review on the Reviews page show their risk.
 - Fixed rules set the lowest possible risk and the model can only raise it. Never low: sign-in, secrets, data migrations, infrastructure, build and agent settings, lock files, big changes, failing checks, forks.
 - Hearth notes what it would have approved next to what the user did. The number to watch is "low risk, but you asked for changes".
-- **Left out:** real approvals. One under the user's name can set off an automatic merge.
+- **Left out:** an inbox page, which repeated Tasks. Real approvals: one under the user's name can set off an automatic merge.
 
 ### 5. Keep going
 

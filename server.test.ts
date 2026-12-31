@@ -1914,7 +1914,7 @@ test("a user's press is noted beside what Hearth would have done, and an automat
   // Ship sent the finding to the agent by itself.
   expect(t.verdicts()).toEqual([]);
   handIn(t);
-  expect(await t.tasks()).toMatchObject([{ state: "review", risk: { level: "medium", reasons: ["Bugs or warnings are still open"] } }]);
+  expect(await t.tasks()).toMatchObject([{ state: "review", risk: "medium" }]);
 
   await t.call("fix_findings", { id: t.id, findings: null });
   await t.settled();
@@ -1934,7 +1934,7 @@ test("marking a clean task done counts as an approval Hearth would have given", 
   await t.settled();
   expect(await t.tasks()).toMatchObject([{ risk: null }]);
   handIn(t);
-  expect(await t.tasks()).toMatchObject([{ state: "review", risk: { level: "low", reasons: [] } }]);
+  expect(await t.tasks()).toMatchObject([{ state: "review", risk: "low" }]);
   await t.call("task_action", { id: t.id, action: "done" });
   expect(await t.call("track_record", null)).toEqual({ approve: 1, changes: 0 });
   expect(forge.postReview).not.toHaveBeenCalled();

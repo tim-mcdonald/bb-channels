@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ChatView } from "./chat-view";
 import { shared } from "./lib/shared";
-import { APPEAR, Bar, ChannelIcon, IconButton, messageOf, Problem, RightClick, Row, SectionLabel, Spinner, Tabs, TOUCH } from "./ui";
+import { APPEAR, Bar, ChannelIcon, IconButton, messageOf, Problem, RightClick, RiskLabel, Row, SectionLabel, Spinner, Tabs, TOUCH } from "./ui";
 
 // In the order they are listed: what needs the user comes first.
 export const STATES: Record<TaskView["state"], string> = {
@@ -187,9 +187,12 @@ export function TaskList({ tasks, items, error, channels, channel, selectedId, a
                   {ago(task.updatedAt)}
                 </time>
               </span>
-              <span className="block truncate text-xs text-muted-foreground">
-                <span className={TONE[task.state]}>{STATES[task.state]}</span>
-                {note && ` \u00b7 ${note}`}
+              <span className="flex gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                  <span className={TONE[task.state]}>{STATES[task.state]}</span>
+                  {note && ` \u00b7 ${note}`}
+                </span>
+                {task.risk && <RiskLabel level={task.risk} />}
               </span>
             </span>
           </Row>
@@ -498,6 +501,7 @@ export function TaskPage({ task, tasks, scope, open, onBack, extra, beside, refe
         {task.summary && <p className="line-clamp-2 whitespace-pre-line text-sm text-muted-foreground @3xl:line-clamp-4" title={task.summary}>{task.summary}</p>}
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className={cn("shrink-0", TONE[task.state])}>{STATES[task.state]}</span>
+          {task.risk && <RiskLabel level={task.risk} />}
           <span className="truncate">{[`Updated ${ago(task.updatedAt).replace(/\d.$/, "$& ago")}`, task.key].filter(Boolean).join(" \u00b7 ")}</span>
         </p>
       </div>

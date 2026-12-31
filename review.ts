@@ -614,11 +614,7 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
   }
 
   /** The risk of a ready review; null for any other. */
-  function risk(id: string, doc = docOf(id)) {
-    if (doc?.state !== "ready" || busy.has(id)) return null;
-    const { level, reasons } = judge(doc);
-    return { level, reasons };
-  }
+  const risk = (id: string, doc = docOf(id)) => (doc?.state !== "ready" || busy.has(id) ? null : judge(doc).level);
 
   /**
    * Notes what the user did with a ready review, beside what Hearth would have done. It never acts on it.

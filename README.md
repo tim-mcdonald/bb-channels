@@ -9,12 +9,11 @@ The way of working is inspired by Duet and Raycast Agents. No code was copied fr
 - **Everything:** one chat that knows all channels. Talk anything through there. Work that comes out of it becomes a task in the channel that fits. That channel follows it, gets the result, and is where you go on talking about it.
 - **Channels:** each has its own agent, model, permissions, project, color and icon. Channels can be grouped.
 - **Tasks:** see what is working, what needs you and what is done. A channel can close finished simple tasks automatically, while coding tasks wait for review. A big task can split among up to 6 helpers.
-- **Inbox:** one list of what needs you, what is ready to look at and what is good to know, with the risk of each reviewed change.
 - **Schedules:** repeating tasks, a morning brief, check-ins, quiet hours and a daily limit.
 - **Library and search:** the documents, pages, images and tables that agents make, and one search across everything.
 - **Coding tasks:** in a git project, each task works in its own worktree. Its changes, their review and its pull or merge request show beside the chat. **Ship** has the work reviewed and fixed, opens the request and watches it. You merge.
 - **Proof of done:** the reviewer turns what you asked for into a few checks, and Hearth carries them out: a command, a picture of a page in the running app, or a line of code. Each shows as proven or not, with what showed it.
-- **Code reviews:** a read-only agent explains a change in the order to read it and marks problems on their lines. Add named reviewers, such as Security, with rules of their own for the files you choose. Paste the link of any GitHub or GitLab request to have it reviewed, and send your own review from there. Or switch on **Automatic reviews** for a repository, and new requests are read before you open them.
+- **Code reviews:** a read-only agent explains a change in the order to read it and marks problems on their lines. Each change gets a risk label. Add named reviewers, such as Security, with rules of their own for the files you choose. Paste the link of any GitHub or GitLab request to have it reviewed, and send your own review from there. Or switch on **Automatic reviews** for a repository, and new requests are read before you open them.
 - **Memory:** notes per channel. Notes in Everything reach every channel.
 - **Connectors:** choose which MCP servers each channel may use.
 - **Claude Code chats:** continue a recent one in a new channel.
@@ -112,7 +111,6 @@ All use Cmd+Option (Ctrl+Alt outside macOS). Change them in bb's Settings, under
 | N | New channel |
 | T | Switch between chat and tasks |
 | A | Add a task |
-| B | Inbox |
 | L | Library |
 | F | Search |
 

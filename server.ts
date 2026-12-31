@@ -363,7 +363,6 @@ export default function plugin(bb: BbPluginApi) {
           ...channel,
           status: statusOf(channel, live.get(channel.threadId ?? "")),
           error: errors.get(channel.id) ?? null,
-          at: live.get(channel.threadId ?? "")?.latestAttentionAt || null,
           outdated: outdated(channel),
           pastChats: store.pastChats(channel.id),
         })),

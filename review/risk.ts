@@ -56,8 +56,6 @@ export function judge(doc: Review): { level: RiskLevel; reasons: string[]; would
   if (!doc.risk) reasons.push("The reviewer gave no risk");
   const model = doc.risk?.level ?? "low";
   const level = reasons.length && LEVELS.indexOf(model) < 1 ? "medium" : model;
-  // Its own judgment above low is a reason too, and the first one.
-  if (model !== "low" && doc.risk?.explanation) reasons.unshift(doc.risk.explanation);
   // A check that has not passed yet, or never could, is not a pass.
   const unfinished =
     !!doc.pr?.checks.pending ||

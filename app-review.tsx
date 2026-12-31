@@ -13,7 +13,8 @@ import type { AutoReviews as Auto, ChannelView, LinkedReview, ReviewView, rpcCon
 import { shared } from "./lib/shared";
 import { coverageGaps, inlineOk, phaseOf, phaseText, postable, postPreview, prNoun, type Named } from "./review/guide";
 import { plural, type Answer, type Finding, type Group, type Hunk, type Review, type ReviewEvent } from "./review/protocol";
-import { APPEAR, ChannelIcon, IconButton, messageOf, Problem, RightClick, Row, Rows, SectionLabel, Spinner, Switch, TOUCH } from "./ui";
+import { judge } from "./review/risk";
+import { APPEAR, ChannelIcon, IconButton, messageOf, Problem, RightClick, RiskLabel, Row, Rows, SectionLabel, Spinner, Switch, TOUCH } from "./ui";
 
 export const CARD = "rounded-xl border border-border bg-card text-sm";
 export const FOLD =
@@ -281,6 +282,8 @@ export function Verdict({ review: { doc, busy, progress } }: { review: ReviewVie
   const running = doc ? phaseText(phaseOf(doc), doc.findings) : null;
   const gaps = coverageGaps(doc?.coverage);
   const check = doc?.verification;
+  // The same judgment as the label in the lists.
+  const risk = doc?.state === "ready" ? judge(doc) : null;
   return (
     <>
       {(running || busy) && (
@@ -294,11 +297,18 @@ export function Verdict({ review: { doc, busy, progress } }: { review: ReviewVie
         </div>
       )}
       {doc?.state === "error" && <Problem>The review failed. {doc.error}</Problem>}
-      {doc?.risk && doc.state === "ready" && (
-        <p>
-          <span className={cn("font-medium first-letter:uppercase", RISK[doc.risk.level])}>{doc.risk.level[0]!.toUpperCase() + doc.risk.level.slice(1)} risk.</span>{" "}
-          <span className="text-muted-foreground">{words(doc.risk.explanation)}</span>
-        </p>
+      {risk && (
+        <div>
+          <p>
+            <span className={cn("font-medium", RISK[risk.level])}>{risk.level[0]!.toUpperCase() + risk.level.slice(1)} risk.</span>{" "}
+            {doc?.risk && <span className="text-muted-foreground">{words(doc.risk.explanation)}</span>}
+          </p>
+          {risk.reasons.length > 0 && (
+            <ul aria-label="Why the risk is not lower" className="list-inside list-disc break-words text-xs text-muted-foreground">
+              {risk.reasons.map((why) => <li key={why}>{why}</li>)}
+            </ul>
+          )}
+        </div>
       )}
       {doc?.summary && <p className="break-words">{words(doc.summary)}</p>}
       {!!doc?.readers?.length && (
@@ -549,7 +559,7 @@ function AutoReviews({ openLink, children }: { openLink: (url: string) => void; 
   const rpc = useRpc<typeof rpcContract>();
   const [auto, setAuto] = useState<Auto | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const load = useCallback(() => void shared("auto_reviews", () => rpc.call("auto_reviews", null)).then((next) => (setAuto(next), setFailed(null)), (cause) => setFailed(messageOf(cause))), [rpc]);
+  const load = useCallback(() => void rpc.call("auto_reviews", null).then((next) => (setAuto(next), setFailed(null)), (cause) => setFailed(messageOf(cause))), [rpc]);
   useEffect(load, [load]);
   useRealtime("changed", load);
   const { error, run } = useAction(load);
@@ -709,6 +719,11 @@ export function ReviewsPage({ open }: { open: (subPath: string) => void }) {
   const load = useCallback(() => void shared("linked_reviews", () => rpc.call("linked_reviews", null)).then((found) => setReviews(found.reviews), (cause) => setFailed(messageOf(cause))), [rpc]);
   useEffect(load, [load]);
   useRealtime("changed", load);
+  const [record, setRecord] = useState({ approve: 0, changes: 0 });
+  // A nicety: without it the line is just not there.
+  const loadRecord = useCallback(() => void rpc.call("track_record", null).then(setRecord, () => {}), [rpc]);
+  useEffect(loadRecord, [loadRecord]);
+  useRealtime("changed", loadRecord);
   const { pending, error, run } = useAction(load);
   const problem = error ?? failed;
   const openLink = (link: string) => void run(rpc.call("open_link", { url: link }).then(({ id }) => open(`review/${id}`)));
@@ -756,6 +771,7 @@ export function ReviewsPage({ open }: { open: (subPath: string) => void }) {
                       <span className="block truncate text-xs text-muted-foreground">{[`${r.repo}${r.ref}`, r.author, ago(r.updatedAt)].filter(Boolean).join(" \u00b7 ")}</span>
                     </span>
                     {r.fresh && <span className="shrink-0 rounded-full bg-attention px-1.5 text-xs font-semibold text-attention-foreground">New</span>}
+                    {r.risk && <RiskLabel level={r.risk} />}
                     <span className={cn("shrink-0 text-xs", r.state === "error" ? "text-destructive-text" : r.open ? "text-warning-text" : "text-muted-foreground")}>
                       {r.state === "error" ? "Failed" : r.state === "reviewing" ? "Reviewing" : r.open ? plural(r.open, "finding") : "Clear"}
                     </span>
@@ -766,6 +782,11 @@ export function ReviewsPage({ open }: { open: (subPath: string) => void }) {
           </ul>
         )}
       </AutoReviews>
+      {record.approve + record.changes > 0 && (
+        <p className="px-2 text-xs text-muted-foreground">
+          Hearth would have approved {plural(record.approve + record.changes, "change")}. You asked for changes in {record.changes} of them.
+        </p>
+      )}
     </div>
   );
 }

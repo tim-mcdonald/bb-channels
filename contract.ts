@@ -42,8 +42,6 @@ export type Channel = z.infer<typeof channelSchema>;
 const channelViewSchema = channelSchema.extend({
   status: z.enum(["none", "idle", "working", "needs-input", "failed", "unread", "switching"]),
   error: z.string().nullable(),
-  /** When its chat last wanted the user. */
-  at: z.number().nullable(),
   // The chat started before Hearth last changed what it tells agents.
   outdated: z.boolean(),
   pastChats: z.array(z.object({ threadId: z.string(), endedAt: z.number() })),
@@ -58,8 +56,7 @@ export const stepSchema = z.object({
 });
 export type Step = z.infer<typeof stepSchema>;
 
-const riskSchema = z.object({ level: z.enum(["low", "medium", "high", "critical"]), reasons: z.array(z.string()) });
-export type RiskView = z.infer<typeof riskSchema>;
+const riskSchema = z.enum(["low", "medium", "high", "critical"]);
 
 export const taskViewSchema = z.object({
   id: z.string(),

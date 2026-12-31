@@ -58,13 +58,6 @@ test("the model's higher level stays", () => {
   }
 });
 
-test("the model's own reason comes first when it is above low", () => {
-  const risk = { level: "high" as const, explanation: "Changes how money is rounded." };
-  expect(judge(clean({ risk }))).toMatchObject({ level: "high", reasons: [risk.explanation] });
-  expect(judge(clean({ risk, findings: [bug] })).reasons).toEqual([risk.explanation, "Bugs or warnings are still open"]);
-  expect(judge(clean({ risk: { level: "low", explanation: "Small." } })).reasons).toEqual([]);
-});
-
 test("unfinished checks are not a pass, and leave the level alone", () => {
   const run = { round: 1, command: "t", startedAt: 1 };
   const proof = { state: "done" as const, startedAt: 1, results: [] };
