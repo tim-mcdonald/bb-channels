@@ -45,20 +45,19 @@ Switch on a repository and its new requests are reviewed. See "Automatic reviews
 - Findings show as open, being fixed, fixed, dismissed or outdated, across rounds. Moved code is shown as moved.
 - Reviewers with a name and their own rules, such as security or database, for chosen paths.
 
-### 4. Risk labels (this branch)
+### 4. Risk labels (done)
 
 - A task that waits for review and every review on the Reviews page show their risk.
 - Fixed rules set the lowest possible risk and the model can only raise it. Never low: sign-in, secrets, data migrations, infrastructure, build and agent settings, lock files, big changes, failing checks, forks.
 - Hearth notes what it would have approved next to what the user did. The number to watch is "low risk, but you asked for changes".
 - **Left out:** an inbox page, which repeated Tasks. Real approvals: one under the user's name can set off an automatic merge.
 
-### 5. Keep going
+### 5. Keep going (this branch)
 
-- **Steer or queue** a message while the agent works. bb supports both. Waiting messages are joined, because T3 Code ran old orders one by one.
-- **Usage, context and cost per task.** bb reports tokens and limits. T3 Code has no cost per task.
-- **Resume when a limit resets,** once, unless the task was closed, waits for an answer or the reset was over a day ago.
-- **Go back to an earlier message,** through bb's own message editing. Hearth builds no snapshots of its own: in T3 Code that part broke most.
-- **Hand a task to the other agent** with a capped summary, the changed files and the open steps.
+- A task or channel that waits for a retry after a limit says when it goes on, and nothing else is sent to it.
+- A task can be handed to the other agent, with its steps, summary, changed files and last messages.
+- **Left out, because bb has it:** steering and queuing messages, going back to an earlier message, forking, context and cost, and the retry itself (Claude Code only).
+- **Left out:** handing over by itself, and a Hearth retry for Pi.
 
 ### 6. Outcomes
 

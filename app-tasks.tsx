@@ -78,7 +78,16 @@ const ICON: Partial<Record<TaskView["state"], string>> = {
   canceled: "CircleX",
 };
 
-export function StateIcon({ state }: { state: TaskView["state"] }) {
+/** "Continues at 14:00", with the day if that is not today. */
+export function continuesText(at: number) {
+  const day = new Date(at).toDateString() === new Date().toDateString() ? "" : `${new Date(at).toLocaleDateString(undefined, { weekday: "short" })} `;
+  return `Continues at ${day}${timeOf(at)}`;
+}
+export const stateText = (task: Pick<TaskView, "state" | "continuesAt">) => (task.continuesAt ? continuesText(task.continuesAt) : STATES[task.state]);
+
+export function StateIcon({ state, continuesAt }: { state: TaskView["state"]; continuesAt?: number | null }) {
+  // Nothing happens until then, so nothing spins.
+  if (continuesAt) return <Icon name="Calendar" aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
   if (state === "working") return <Spinner label={STATES.working} />;
   if (RING[state]) return <span aria-hidden="true" className={cn("size-4 shrink-0 rounded-full", RING[state])} />;
   return <Icon name={ICON[state]!} aria-hidden="true" className={cn("size-4 shrink-0", TONE[state] ?? "text-muted-foreground")} />;
@@ -98,13 +107,14 @@ const EMPTY = {
 };
 
 /** What can be done with a task besides opening it. */
-function TaskActions({ task, act }: { task: TaskView; act: (id: string, action: "done" | "cancel" | "retry") => void }) {
+function TaskActions({ task, act, handOver }: { task: TaskView; act: (id: string, action: "done" | "cancel" | "retry") => void; handOver?: () => void }) {
   const navigate = useBbNavigate();
   const closed = isClosed(task);
   return (
     <>
       {!closed && task.threadId && !["working", "needs-input"].includes(task.state) && <DropdownMenuItem onSelect={() => act(task.id, "done")}>Mark done</DropdownMenuItem>}
       {!closed && (task.state === "failed" || task.error) && <DropdownMenuItem onSelect={() => act(task.id, "retry")}>Try again</DropdownMenuItem>}
+      {handOver && task.handOver && <DropdownMenuItem onSelect={handOver}>Hand over to {task.handOver.to}</DropdownMenuItem>}
       {task.threadId && <DropdownMenuItem onSelect={() => navigate.toThread(task.threadId!)}>{task.code ? "Open in bb, with a terminal" : "Open in bb"}</DropdownMenuItem>}
       {!closed && <DropdownMenuItem variant="destructive" onSelect={() => act(task.id, "cancel")}>Cancel task</DropdownMenuItem>}
     </>
@@ -119,9 +129,9 @@ function Helpers({ tasks, selectedId, open, className }: { tasks: TaskView[]; se
       {tasks.map((task) => (
         <li key={task.id} className={APPEAR}>
           <Row active={task.id === selectedId} onClick={() => open(`task/${task.id}`)}>
-            <StateIcon state={task.state} />
+            <StateIcon state={task.state} continuesAt={task.continuesAt} />
             <span className="min-w-0 flex-1 truncate">{task.title}</span>
-            <span className={cn("shrink-0 text-xs text-muted-foreground", TONE[task.state])}>{STATES[task.state]}</span>
+            <span className={cn("shrink-0 text-xs text-muted-foreground", TONE[task.state])}>{stateText(task)}</span>
           </Row>
         </li>
       ))}
@@ -168,7 +178,7 @@ export function TaskList({ tasks, items, error, channels, channel, selectedId, a
   const sections: [string | null, TaskView[]][] =
     tab === "Resolved" ? [[null, shown]] : [["Waiting for you", shown.filter((t) => t.state !== "working")], ["Working", shown.filter((t) => t.state === "working")]];
   const row = (task: TaskView) => {
-    const now = task.state === "working" ? task.steps.find((s) => s.state === "now") : undefined;
+    const now = task.state === "working" && !task.continuesAt ? task.steps.find((s) => s.state === "now") : undefined;
     const doing = now && [now.title, now.note].filter(Boolean).join(": ");
     const plan = task.steps.map((s) => `${{ done: "\u2713", now: "\u25b8", next: "\u25cb" }[s.state]} ${s.title}`);
     const note = [all && nameOf(task.channelId), task.error ?? doing ?? task.summary].filter(Boolean).join(" \u00b7 ");
@@ -178,7 +188,7 @@ export function TaskList({ tasks, items, error, channels, channel, selectedId, a
         <RightClick menu={(!isClosed(task) || task.threadId) && <TaskActions task={task} act={act} />}>
           <Row active={task.id === selectedId} onClick={() => open(`task/${task.id}`)}>
             <span className="flex h-5 items-center self-start">
-              <StateIcon state={task.state} />
+              <StateIcon state={task.state} continuesAt={task.continuesAt} />
             </span>
             <span className="min-w-0 flex-1" title={[task.summary, plan.join("\n")].filter(Boolean).join("\n\n") || undefined}>
               <span className="flex gap-2">
@@ -189,7 +199,7 @@ export function TaskList({ tasks, items, error, channels, channel, selectedId, a
               </span>
               <span className="flex gap-2">
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  <span className={TONE[task.state]}>{STATES[task.state]}</span>
+                  <span className={TONE[task.state]}>{stateText(task)}</span>
                   {note && ` \u00b7 ${note}`}
                 </span>
                 {task.risk && <RiskLabel level={task.risk} />}
@@ -341,7 +351,7 @@ function Steps({ task }: { task: TaskView }) {
         {step.state === "done" ? (
           <Icon name="CircleCheck" aria-hidden="true" className="size-4 text-muted-foreground" />
         ) : step.state === "now" ? (
-          <StateIcon state={task.state === "done" ? "canceled" : task.state} />
+          <StateIcon state={task.state === "done" ? "canceled" : task.state} continuesAt={task.continuesAt} />
         ) : (
           <span aria-hidden="true" className="size-4 rounded-full border-2 border-dotted border-muted-foreground" />
         )}
@@ -386,7 +396,7 @@ function Details({ task }: { task: TaskView }) {
   const rpc = useRpc<typeof rpcContract>();
   const [details, setDetails] = useState<TaskDetails | null>(null);
   const load = useCallback(() => void rpc.call("task_details", { id: task.id }).then(setDetails, () => {}), [rpc, task.id]);
-  const working = task.state === "working";
+  const working = task.state === "working" && !task.continuesAt;
   useEffect(load, [load, task.state, task.updatedAt]);
   // The steps of a running turn send no signal.
   useEffect(() => {
@@ -439,17 +449,24 @@ export function TaskPage({ task, tasks, scope, open, onBack, extra, beside, refe
   const [part, setPart] = useState<"Chat" | "Changes">("Chat");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const act = async (action: "done" | "cancel" | "retry") => {
+  /** The task whose hand-over is being asked about. The arrows keep this page, so it names one. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const run = async (work: () => Promise<unknown>) => {
     setPending(true);
     setError(null);
     try {
-      await rpc.call("task_action", { id: task.id, action });
+      await work();
     } catch (cause) {
       setError(messageOf(cause));
     } finally {
       setPending(false);
       refetch();
     }
+  };
+  const act = (action: "done" | "cancel" | "retry") => run(() => rpc.call("task_action", { id: task.id, action }));
+  const handOver = () => {
+    setAsking(null);
+    void run(() => rpc.call("hand_over", { id: task.id }));
   };
   const helpers = tasks.filter((t) => t.parentId === task.id).reverse();
   const queue = openTasks(tasks, scope);
@@ -489,7 +506,7 @@ export function TaskPage({ task, tasks, scope, open, onBack, extra, beside, refe
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <TaskActions task={task} act={(_, action) => void act(action)} />
+              <TaskActions task={task} act={(_, action) => void act(action)} handOver={() => setAsking(task.id)} />
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -500,11 +517,35 @@ export function TaskPage({ task, tasks, scope, open, onBack, extra, beside, refe
         <h2 className="line-clamp-2 text-base font-medium">{task.title}</h2>
         {task.summary && <p className="line-clamp-2 whitespace-pre-line text-sm text-muted-foreground @3xl:line-clamp-4" title={task.summary}>{task.summary}</p>}
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className={cn("shrink-0", TONE[task.state])}>{STATES[task.state]}</span>
+          <span className={cn("shrink-0", TONE[task.state])}>{stateText(task)}</span>
           {task.risk && <RiskLabel level={task.risk} />}
           <span className="truncate">{[`Updated ${ago(task.updatedAt).replace(/\d.$/, "$& ago")}`, task.key].filter(Boolean).join(" \u00b7 ")}</span>
         </p>
+        {task.earlier.map((chat) => (
+          <button
+            key={chat.threadId}
+            type="button"
+            className="block cursor-pointer rounded text-xs text-muted-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:pointer-coarse:min-h-11"
+            onClick={() => open(`chat/${chat.threadId}`)}
+          >
+            Earlier chat with {chat.agent}
+          </button>
+        ))}
       </div>
+      {asking === task.id && task.handOver && (
+        <Bar>
+          <div role="alert" className="min-w-0 flex-1">
+            Hand this task to {task.handOver.to}? It starts a new chat in the same folder and is told where things stand.
+            {task.handOver.fullAccess && ` ${task.handOver.to} cannot ask before it acts, so it runs with full access.`}
+          </div>
+          <Button size="sm" className={TOUCH} disabled={pending} onClick={handOver}>
+            Hand over
+          </Button>
+          <Button size="sm" variant="outline" className={TOUCH} onClick={() => setAsking(null)}>
+            Cancel
+          </Button>
+        </Bar>
+      )}
       {(problem || (failed && !isClosed(task))) && (
         <Bar>
           <div className="min-w-0 flex-1">{problem ? <Problem>{problem}</Problem> : "This task stopped with an error."}</div>

@@ -186,6 +186,8 @@ export const MIGRATIONS = [
     at INTEGER NOT NULL,
     PRIMARY KEY (review_id, round)
   )`,
+  // The chats a task had before it was handed to another agent, as a JSON list.
+  `ALTER TABLE task_links ADD COLUMN earlier_chats TEXT NOT NULL DEFAULT '[]'`,
 ];
 
 /** Raise this when a tool's own description or inputs change. Other changes to what a chat is told are noticed by themselves. */
@@ -193,7 +195,7 @@ export const BRIEFING = 10;
 
 const LINK_COLUMNS = `id, request_key AS requestKey, channel_id AS channelId, origin_thread_id AS originThreadId,
   parent_id AS parentId, title, instructions, done_when AS doneWhen, task_id AS taskId, task_key AS taskKey, thread_id AS threadId,
-  ready, summary, decisions, files, steps, checks, worktree, autofix, fix_tries AS fixTries, fix_seen AS fixSeen, fix_note AS fixNote, ship, last_error AS lastError, created_at AS createdAt, closed_at IS NOT NULL AS closed`;
+  ready, summary, decisions, files, steps, checks, earlier_chats AS earlierChats, worktree, autofix, fix_tries AS fixTries, fix_seen AS fixSeen, fix_note AS fixNote, ship, last_error AS lastError, created_at AS createdAt, closed_at IS NOT NULL AS closed`;
 const LINK_FIELDS = {
   requestKey: "request_key",
   originThreadId: "origin_thread_id",
@@ -206,6 +208,7 @@ const LINK_FIELDS = {
   files: "files",
   steps: "steps",
   checks: "checks",
+  earlierChats: "earlier_chats",
   worktree: "worktree",
   autofix: "autofix",
   fixTries: "fix_tries",
@@ -238,6 +241,8 @@ export type TaskLink = {
   steps: string;
   /** JSON of its checks, or null. */
   checks: string | null;
+  /** JSON list of the chats before a hand-over. */
+  earlierChats: string;
   /** 1 when it works in its own copy of a git project. */
   worktree: number;
   autofix: number;
@@ -376,6 +381,7 @@ export function openStore(storage: BbPluginApi["storage"]) {
     byTask: (taskId: string) => linksWhere("WHERE task_id = ?", taskId)[0],
     byTaskKey: (key: string) => linksWhere("WHERE task_key = ? COLLATE NOCASE", key)[0],
     byThread: (threadId: string) => linksWhere("WHERE thread_id = ?", threadId)[0],
+    byEarlierChat: (threadId: string) => linksWhere("WHERE EXISTS (SELECT 1 FROM json_each(earlier_chats) WHERE json_extract(value, '$.threadId') = ?)", threadId)[0],
     helpersOf: (id: string) => linksWhere("WHERE parent_id = ? ORDER BY created_at", id),
     shipping: () => linksWhere("WHERE ship IN (1, 2) AND thread_id IS NOT NULL AND closed_at IS NULL"),
     autofixing: () => linksWhere("WHERE autofix = 1 AND worktree = 1 AND thread_id IS NOT NULL AND closed_at IS NULL"),
@@ -723,6 +729,7 @@ export function openStore(storage: BbPluginApi["storage"]) {
           `SELECT thread_id FROM channel_threads WHERE channel_id = @id
            UNION SELECT old_id FROM chat_copies WHERE thread_id IN (SELECT thread_id FROM channel_threads WHERE channel_id = @id)
            UNION SELECT thread_id FROM task_links WHERE channel_id = @id AND thread_id IS NOT NULL
+           UNION SELECT json_extract(value, '$.threadId') FROM task_links, json_each(earlier_chats) WHERE channel_id = @id
            UNION SELECT thread_id FROM reviews WHERE thread_id IS NOT NULL AND link_id IN (SELECT id FROM task_links WHERE channel_id = @id)`,
         )
         .pluck()

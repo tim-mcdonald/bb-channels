@@ -13,7 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { ListLoadingPlaceholder } from "@/components/ui/list-loading-placeholder";
 import { cn } from "@/lib/utils";
 import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
-import { isClosed, STATES, StateIcon, useTasks } from "./app-tasks";
+import { continuesText, isClosed, StateIcon, stateText, useTasks } from "./app-tasks";
 import { PERSONAL_PROJECT, type ChannelView, type rpcContract } from "./contract";
 import { shared } from "./lib/shared";
 import { APPEAR, ChannelIcon, Count, IconButton, messageOf, NameForm, Problem, RightClick, Row, Spinner } from "./ui";
@@ -65,6 +65,7 @@ export function useChannels(subPath: string) {
 
 function Status({ channel, selected }: { channel: ChannelView; selected: boolean }) {
   const { status } = channel;
+  if (channel.continuesAt) return <span className="shrink-0 text-xs text-muted-foreground">{continuesText(channel.continuesAt)}</span>;
   if (status === "working" || status === "switching") return <Spinner label={STATUS[status]} />;
   if (isBlocked(channel)) return <span className="shrink-0 text-xs text-destructive-text">{STATUS[status]}</span>;
   // Opening a chat marks it read a moment later.
@@ -391,10 +392,10 @@ export function ChannelsSidebar({ subPath }: { subPath: string }) {
             {shownSessions.map((task) => (
               <li key={task.id} className={APPEAR}>
                 <Row active={id === "task" && view === task.id} onClick={() => open(`task/${task.id}`)}>
-                  <span className="flex size-6 shrink-0 items-center justify-center"><StateIcon state={task.state} /></span>
+                  <span className="flex size-6 shrink-0 items-center justify-center"><StateIcon state={task.state} continuesAt={task.continuesAt} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{task.title}</span>
-                    {task.state !== "working" && <span className="block truncate text-xs text-muted-foreground">{STATES[task.state]}</span>}
+                    {(task.state !== "working" || task.continuesAt) && <span className="block truncate text-xs text-muted-foreground">{stateText(task)}</span>}
                   </span>
                 </Row>
               </li>
