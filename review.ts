@@ -449,7 +449,8 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
 
   async function working({ threadId }: TaskLink) {
     const thread = threadId ? (await liveThreads([threadId])).get(threadId) : undefined;
-    return !!thread && (thread.hasPendingInteraction || !["idle", "error"].includes(thread.status));
+    // A planned retry after a limit is work still to come.
+    return !!thread && (thread.hasPendingInteraction || !!thread.retryAt || !["idle", "error"].includes(thread.status));
   }
 
   /** Sends findings to the task's agent. They are checked again when it is done. */
@@ -703,6 +704,8 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
       const link = store.links.get(id);
       return !link || link.ship > 0 || busy.has(id) || !!docOf(id)?.fix || docOf(id)?.proof?.state === "running" || (await working(link));
     },
+    /** A review or fix of a task's changes that a new agent would get in the way of. */
+    underWay: (id: string) => busy.has(id) || !!docOf(id)?.fix || docOf(id)?.proof?.state === "running" || [1, 2].includes(store.links.get(id)?.ship ?? 0),
     /** bb stopped while it was read. */
     interrupted: (url: string) => store.reviews.byUrl(url)?.doc?.error?.startsWith(RESTARTED) ?? false,
     /** A review nobody asked for by hand: of a task's changes, or of a request by its link. */
@@ -713,7 +716,8 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
     /** A coding task started: its checks are written before its work is there to be seen. */
     async started(threadId: string) {
       const link = store.links.byThread(threadId);
-      if (link?.worktree && !link.parentId && (await proving(link.channelId))) await draft(link.id);
+      // Checks are written once. A task that was handed over keeps the agreed ones.
+      if (link?.worktree && !link.parentId && !link.checks && (await proving(link.channelId))) await draft(link.id);
     },
     /** The user asked an existing task for a change, so its checks may no longer fit. */
     async asked(id: string, change: string) {

@@ -6,6 +6,8 @@ What changed for people who use Hearth. The format follows [Keep a Changelog](ht
 
 ### Added
 
+- A task whose chat hit a usage limit, and that bb will try again, says **Continues at** with the time instead of Failed, and is not counted as waiting for you. A channel's chat does the same. Hearth does not message it again or give up on its Ship, fixes or schedules meanwhile. Canceling the task also removes the planned retry.
+- Hand a task to the other agent: a task's **...** menu has **Hand over to Pi** or **Hand over to Claude**. The other agent starts in the same folder with the task, its steps, the last summary, the changed files and the end of the old chat. The old chat stays, as a link on the task. Nothing is handed over by itself.
 - Risk labels: a coding task that waits for your review shows **Low**, **Medium**, **High** or **Critical risk**, in the task list and on its page, and so do the reviews on the **Reviews** page. Fixed rules set the lowest it can be: sign-in, secrets, data migrations, infrastructure, build and agent settings, lock files, big changes, failing checks, forks and open findings are never low. The reviewer can only raise it, and the review says why.
 - Hearth notes which changes it would have approved, and the **Reviews** page shows how often you asked for changes in those. It never approves or merges by itself.
 - A review that failed and that you have not seen is counted on **Reviews** too. bb's sidebar number now includes new and failed reviews.

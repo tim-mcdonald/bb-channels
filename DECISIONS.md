@@ -250,6 +250,16 @@ Choices and findings that differ from PLAN.md.
 - The preview when resting on a task is the browser's own tooltip, which needs no new dependency. Phones open the task instead.
 - Not there yet: suggested tasks.
 
+## Limits and hand-over
+
+- bb already has steering, queued messages, editing a message, forking, context use, cost and a retry after a limit, so Hearth builds none of them. The retry is bb's provider-retry plugin: Claude Code only, and it waits up to 6 hours by default.
+- A failed chat with a queued retry counts as working everywhere: task and channel state, Ship, reviews, fixes, Auto-fix and schedules. A change for it is queued behind the retry. Hearth asks for a chat's queue only when it failed and has something queued. If the queue cannot be read, the chat shows as failed, as before.
+- There is no automatic hand-over. It spends another plan and may give the agent more access, so the user presses for it and confirms.
+- The new agent gets the channel's permission mode. If it has none like it, as Pi has no approval mode, it gets its own most careful one, and the question says so first.
+- Hearth writes the notes itself, without a model, because the old agent may be at its limit. They are capped at about 8,000 characters and keep the newest messages. The user's last request stands outside them, because the new agent is told to doubt the notes.
+- The planned retry is deleted before the new chat starts, so two agents never work in one folder. If that fails, nothing starts. If the new chat fails to start, the task keeps the old one.
+- Old chats lose the task's tools. They open on a plain page, like a channel's past chats.
+
 ## Live check
 
 - `scripts/live-check.mjs` runs one task from Everything to its result in a channel, updates the channel's chat, and passes a change to the finished task, with Claude and Pi. It starts or reuses the throwaway bb at `http://127.0.0.1:41886` (`~/.bb-hearth-dev`), installs the Tasks plugin and Hearth from this repository, and refuses any other bb. Lost task results and archived task chats only showed up in a real bb, so run it before each bb upgrade.

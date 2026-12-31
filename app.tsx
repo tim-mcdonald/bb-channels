@@ -701,9 +701,9 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
   const title = task ? task.title : reviewing ? "Review" : onReviews ? "Reviews" : item ? item.title : onLibrary ? (all ? "Library" : `${channel.name} library`) : reading ? (chat?.title ?? "Chat") : importing ? "Continue a Claude Code chat" : creating ? (newGroup ? `New channel in ${newGroup}` : "New channel") : onTasks ? (all ? "Tasks" : `${channel.name} tasks`) : channel.name;
   const waiting = tasks.waiting.filter((t) => all || t.channelId === channel.id).length;
   const working =
-    channel.status === "working" ||
+    (channel.status === "working" && !channel.continuesAt) ||
     channel.status === "switching" ||
-    !!tasks.tasks?.some((t) => t.state === "working" && (all || t.channelId === channel.id));
+    !!tasks.tasks?.some((t) => t.state === "working" && !t.continuesAt && (all || t.channelId === channel.id));
   /** A task opened from a channel's chat, shown beside it. */
   const side = chatting && view === "task" ? tasks.tasks?.find((t) => t.id === adding) : undefined;
   const openBeside = (next: string) => open(next.startsWith("task/") ? `${channel.id}/${next}` : next);

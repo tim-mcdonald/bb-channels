@@ -115,7 +115,7 @@ export function createCode(bb: BbPluginApi, store: Store, tasks: ReturnType<type
   async function watchOne(link: TaskLink & { threadId: string }) {
     const thread = (await liveThreads([link.threadId])).get(link.threadId);
     if (!thread) return store.links.set(link.id, { autofix: 0, fixNote: "Stopped: the task's chat is gone." });
-    if (thread.hasPendingInteraction || !["idle", "error"].includes(thread.status)) return;
+    if (thread.hasPendingInteraction || thread.retryAt || !["idle", "error"].includes(thread.status)) return;
     // A review or its fix is under way. The agent does one thing at a time.
     const doc = store.reviews.get(link.id)?.doc;
     if (link.ship === 1 || link.ship === 2 || doc?.fix || doc?.state === "reviewing") return;

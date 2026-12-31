@@ -275,6 +275,7 @@ export function registerChannelTools(bb: BbPluginApi, { store, save, tasks, revi
             ? "It is waiting on the user, so it will see the change once the user answers."
             : `${key} is waiting on the user. The change is queued, and it will see it once the user answers.`,
         );
+      else if (said.later) answer.push(`${said.reopened ? "It" : key} hit a limit and goes on by itself. It will see the change then.`);
       else if (said.queued)
         answer.push(
           said.reopened

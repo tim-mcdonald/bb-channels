@@ -8,12 +8,12 @@ const channel = {
   id: "c1", kind: "channel", name: "Travel", purpose: "Plan trips", color: "#3b82f6", icon: "Globe",
   providerId: "claude-code", model: "sonnet", reasoningLevel: "medium", permissionMode: "accept-edits",
   projectId: "proj_personal", machineId: null, closeFinished: false, threadId: "thr_1", group: null as string | null, archived: false,
-  status: "needs-input", error: null, outdated: false, pastChats: [], summary: null, summaryUpdatedAt: null,
+  status: "needs-input", error: null, outdated: false, continuesAt: null as number | null, pastChats: [], summary: null, summaryUpdatedAt: null,
 };
 const everything = { ...channel, id: "everything", kind: "everything", name: "Everything", purpose: "", status: "idle", summary: null };
 const task = {
   id: "k1", key: "TRAVEL-1", title: "Compare trains", channelId: "c1", state: "review",
-  summary: "Done", error: null, threadId: "thr_9", parentId: null as string | null, code: false,
+  summary: "Done", error: null, threadId: "thr_9", parentId: null as string | null, code: false, continuesAt: null as number | null, handOver: null as { to: string; fullAccess: boolean } | null, earlier: [] as { threadId: string; agent: string; endedAt: number }[],
   steps: [{ title: "List trains", state: "done" }, { title: "Compare prices", state: "now", note: "2 of 3 checked" }, { title: "Pick one", state: "next" }], updatedAt: 1,
 };
 const packing = { ...channel, id: "c2", name: "Packing", status: "unread", group: "Trips" };
@@ -99,6 +99,7 @@ const render = (subPath: string, save?: (input: any) => unknown, component = app
       remove_item: (input: unknown) => (actions.push(input), null),
       add_task: (input: unknown) => (actions.push(input), null),
       task_action: (input: unknown) => (actions.push(input), null),
+      hand_over: (input: unknown) => (actions.push(input), null),
       options: () => ({
         providers: [{ id: "claude-code", name: "Claude", permissionModes: ["accept-edits", "full"] }],
         projects: [{ id: "proj_personal", name: "No project" }],
@@ -683,7 +684,8 @@ test("a task in review and a linked review carry their risk, and the Reviews pag
     await waitFor(() => expect(page.getByRole("heading", { name: "Compare trains" }).parentElement!.textContent).toContain("Low risk"));
     page.lifecycle.unmount();
   } finally {
-    Object.assign(task, { risk: undefined });
+    // A key left as undefined is not JSON, and breaks every later load.
+    delete (task as { risk?: string }).risk;
   }
   const reviews = render("reviews");
   expect((await reviews.findByRole("button", { name: /Fix add/ })).textContent).toContain("Critical risk");
@@ -702,5 +704,63 @@ test("a review shows the judged risk, the reviewer's words and what keeps it fro
     page.lifecycle.unmount();
   } finally {
     Object.assign(reviewDoc, { risk: undefined });
+  }
+});
+
+test("a task that waits for a limit says when it goes on, and does not wait for the user", async () => {
+  const at = new Date().setHours(14, 0, 0, 0);
+  const text = `Continues at ${new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  Object.assign(task, { state: "working", continuesAt: at });
+  Object.assign(channel, { status: "working", continuesAt: at });
+  try {
+    const list = render("tasks/c1");
+    const row = await list.findByRole("button", { name: /Compare trains/ });
+    expect(row.textContent).toContain(text);
+    expect(list.getByText("Waiting for you \u00b7 1")).toBeTruthy();
+    list.lifecycle.unmount();
+
+    const page = render("task/k1");
+    await page.findAllByText(text);
+    expect(page.queryByRole("button", { name: "Mark done" })).toBeNull();
+    page.lifecycle.unmount();
+
+    const side = renderSidebar("");
+    expect((await side.findByRole("button", { name: /^Travel/ })).textContent).toContain(text);
+    side.lifecycle.unmount();
+    // Another day is named.
+    Object.assign(task, { continuesAt: at + 86_400_000 });
+    const later = render("task/k1");
+    await later.findAllByText(new RegExp(`^Continues at ${new Date(at + 86_400_000).toLocaleDateString(undefined, { weekday: "short" })} `));
+    later.lifecycle.unmount();
+  } finally {
+    Object.assign(task, { state: "review", continuesAt: null });
+    Object.assign(channel, { status: "needs-input", continuesAt: null });
+  }
+});
+
+test("a task is handed over only after a second press, and links its earlier chats", async () => {
+  const open = async (page: ReturnType<typeof render>) => fireEvent.keyDown(await page.findByRole("button", { name: "Task actions" }), { key: "Enter" });
+  const without = render("task/k1");
+  await open(without);
+  await without.findByRole("menuitem", { name: "Cancel task" });
+  expect(without.queryByRole("menuitem", { name: /Hand over/ })).toBeNull();
+  expect(without.queryByText(/Earlier chat/)).toBeNull();
+  without.lifecycle.unmount();
+
+  Object.assign(task, { handOver: { to: "Pi", fullAccess: true }, earlier: [{ threadId: "thr_old", agent: "Claude", endedAt: 1 }] });
+  try {
+    actions.length = 0;
+    const page = render("task/k1");
+    fireEvent.click(await page.findByRole("button", { name: "Earlier chat with Claude" }));
+    expect(JSON.stringify(page.inspection.navigateCalls.at(-1))).toContain("chat/thr_old");
+    await open(page);
+    fireEvent.click(await page.findByRole("menuitem", { name: "Hand over to Pi" }));
+    expect((await page.findByRole("alert")).textContent).toContain("full access");
+    expect(actions).toEqual([]);
+    fireEvent.click(page.getByRole("button", { name: "Hand over" }));
+    await waitFor(() => expect(actions).toEqual([{ id: "k1" }]));
+    page.lifecycle.unmount();
+  } finally {
+    Object.assign(task, { handOver: null, earlier: [] });
   }
 });

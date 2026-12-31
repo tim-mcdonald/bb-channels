@@ -44,6 +44,8 @@ const channelViewSchema = channelSchema.extend({
   error: z.string().nullable(),
   // The chat started before Hearth last changed what it tells agents.
   outdated: z.boolean(),
+  /** Its chat hit a limit and bb tries again at this time. */
+  continuesAt: z.number().nullable(),
   pastChats: z.array(z.object({ threadId: z.string(), endedAt: z.number() })),
 });
 export type ChannelView = z.infer<typeof channelViewSchema>;
@@ -75,6 +77,12 @@ export const taskViewSchema = z.object({
   steps: z.array(stepSchema),
   /** Of its own changes, when it waits for review and that is ready. */
   risk: riskSchema.nullable(),
+  /** Its chat hit a limit and bb tries again at this time. */
+  continuesAt: z.number().nullable(),
+  /** The agent it can be handed to now, if any. `fullAccess`: that agent cannot ask before it acts, though the channel's can. */
+  handOver: z.object({ to: z.string(), fullAccess: z.boolean() }).nullable(),
+  /** The chats it had before it was handed over, oldest first. */
+  earlier: z.array(z.object({ threadId: z.string(), agent: z.string(), endedAt: z.number() })),
   updatedAt: z.number(),
 });
 export type TaskView = z.infer<typeof taskViewSchema>;
@@ -274,6 +282,7 @@ export const rpcContract = defineRpcContract({
   // The channel's agent starts it, so it writes the title and what "done" means.
   add_task: { input: z.object({ channelId: z.string(), text: z.string().trim().min(1).max(20000) }), output: z.null() },
   task_action: { input: idInput.extend({ action: z.enum(["done", "cancel", "retry"]) }), output: z.null() },
+  hand_over: { input: idInput, output: z.null() },
   /** What a channel's agents remember. Everything's notes reach every channel. */
   memories: { input: idInput, output: z.object({ memories: z.array(z.object({ id: z.string(), text: z.string() })) }) },
   add_memory: { input: idInput.extend({ text: memoryText }), output: z.null() },

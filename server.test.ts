@@ -40,6 +40,14 @@ async function setup() {
   let count = 0;
   const statuses = new Map<string, string>();
   const pending = new Set<string>();
+  /** What bb has queued for a chat. */
+  const queues = new Map<string, any[]>();
+  const providerOf = new Map<string, string>();
+  const listQueue = vi.fn(async ({ threadId }: any): Promise<any> => queues.get(threadId) ?? []);
+  const unqueue = vi.fn(async ({ threadId, queuedMessageId }: any): Promise<any> => {
+    queues.set(threadId, (queues.get(threadId) ?? []).filter((row) => row.id !== queuedMessageId));
+    return {};
+  });
   const chats = new Map<string, any[]>();
   const disk = new Map<string, string>();
   const found: any[] = [];
@@ -74,6 +82,7 @@ async function setup() {
     const thread = makeThreadResponse({ id: `thr_${++count}` });
     metadata.set(thread.id, { parent: args.parentThreadId, ...args.pluginMetadata });
     statuses.set(thread.id, "idle");
+    providerOf.set(thread.id, args.providerId);
     return thread;
   });
   const fork = vi.fn((args: any) => spawn(args));
@@ -104,11 +113,12 @@ async function setup() {
         timeline: async ({ threadId }: any) => ({ rows: chats.get(threadId) ?? [] }),
         output: async ({ threadId }: any) => ({ output: chats.get(threadId)?.at(-1)?.text ?? null }),
         retry,
+        queuedMessages: { list: listQueue, delete: unqueue },
         getPluginMetadata: async ({ threadId }: any) => metadata.get(threadId),
         list: async ({ threadIds, parentThreadId }: any) =>
           (threadIds ?? [...metadata].filter(([, m]) => m.parent === parentThreadId).map(([id]) => id))
             .filter((id: string) => statuses.has(id))
-            .map((id: string) => ({ id, status: statuses.get(id), hasPendingInteraction: pending.has(id), latestAttentionAt: 0, lastReadAt: 1 })),
+            .map((id: string) => ({ id, status: statuses.get(id), providerId: providerOf.get(id), queuedWork: queues.get(id)?.length ? "waiting" : "none", hasPendingInteraction: pending.has(id), latestAttentionAt: 0, lastReadAt: 1 })),
       },
       environments: { get: async () => ({ id: "env_1", hostId: "host_1", path: git.path ?? "/work", branchName: "bb/fix", mergeBaseBranch: "main" }) },
       projects: {
@@ -188,7 +198,13 @@ async function setup() {
     harness.behavior.emitThreadEvent("thread.idle", { thread: makeThreadResponse({ id: threadId }), lastAssistantText: "Ready" });
   const rows = (threadId: string, all: any[]) => chats.set(threadId, all);
     const verdicts = () => bb.storage.database().prepare("SELECT review_id AS id, round, level, would_approve AS would, did FROM verdicts").all();
-  return { verdicts, git, disk, found, rows, talk, greet, markRead, summarize, archive, retry, tasks, tracker, callRpc, tool, startEverything, harness, statuses, pending, spawn, fork, stop, update, send, call, channels, find, create, instructions };
+  /** The chat hit a limit, and bb queued a retry. */
+  const limit = (threadId: string, sendAt = Date.now() + 3_600_000) => {
+    statuses.set(threadId, "error");
+    queues.set(threadId, [{ id: `q_${threadId}`, payload: { kind: "retry", reason: "Rate limited", attempt: 1 }, sendAt, state: "scheduled", systemNotice: null }]);
+    return sendAt;
+  };
+  return { queues, listQueue, unqueue, limit, verdicts, git, disk, found, rows, talk, greet, markRead, summarize, archive, retry, tasks, tracker, callRpc, tool, startEverything, harness, statuses, pending, spawn, fork, stop, update, send, call, channels, find, create, instructions };
 }
 
 test("starts with one Everything, which cannot be archived", async () => {
@@ -633,6 +649,143 @@ test("a task interrupted by a restart is resumed in its own chat", async () => {
   await t.call("task_action", { id: task.id, action: "retry" });
   expect(t.retry).toHaveBeenCalledWith({ threadId: "thr_2" });
   expect(t.spawn).toHaveBeenCalledTimes(2);
+});
+
+/** A channel with one task, whose chat is thr_2. */
+async function oneTask(patch: Partial<Settings> = {}) {
+  const t = await setup();
+  const channel = await t.create(patch);
+  await t.tool("create_task", job, "thr_1");
+  const task = async () => (await t.tasks()).find((each: any) => !each.parentId);
+  return { ...t, channel, id: (await task()).id as string, task };
+}
+
+test("a task that hit a limit goes on by itself, and is not messaged a second time", async () => {
+  const t = await oneTask();
+  const at = t.limit("thr_2");
+  expect(await t.task()).toMatchObject({ state: "working", continuesAt: at });
+  await expect(t.call("task_action", { id: t.id, action: "retry" })).rejects.toThrow("by itself");
+  expect(t.retry).not.toHaveBeenCalled();
+  expect(await t.tool("change_task", { task: "TRAVEL-1", change: "Add prices" }, "thr_1")).toContain("hit a limit");
+  expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ threadId: "thr_2", sendAt: at }));
+
+  // Without the queue it is what it was before.
+  t.listQueue.mockRejectedValueOnce(new Error("no queue"));
+  expect(await t.task()).toMatchObject({ state: "failed", continuesAt: null });
+  t.queues.delete("thr_2");
+  expect(await t.task()).toMatchObject({ state: "failed", continuesAt: null });
+
+  // Only a failed chat with something queued is asked about.
+  t.statuses.set("thr_2", "idle");
+  t.listQueue.mockClear();
+  await t.tasks();
+  expect(t.listQueue).not.toHaveBeenCalled();
+});
+
+test("a channel's own chat that hit a limit does not say it failed", async () => {
+  const t = await setup();
+  const id = await t.create();
+  const at = t.limit("thr_1");
+  expect(await t.find(id)).toMatchObject({ status: "working", continuesAt: at });
+  await expect(t.call("save", { id, settings: { ...settings, providerId: "pi", permissionMode: "full" }, newChat: true })).rejects.toThrow("by itself");
+  t.queues.delete("thr_1");
+  expect(await t.find(id)).toMatchObject({ status: "failed", continuesAt: null });
+});
+
+test("canceling a task that waits for a retry deletes the retry", async () => {
+  const t = await oneTask();
+  t.limit("thr_2");
+  await t.call("task_action", { id: t.id, action: "cancel" });
+  expect(t.queues.get("thr_2")).toEqual([]);
+});
+
+test("a task is handed to the other agent in the same folder, and back again", async () => {
+  const t = await oneTask();
+  await t.tool("update_plan", { steps: [{ title: "List trains", state: "done" }, { title: "Compare prices", state: "now" }] }, "thr_2");
+  t.rows("thr_2", [
+    { kind: "conversation", role: "assistant", text: `OLDEST ${"x".repeat(3000)}` },
+    ...Array.from({ length: 8 }, (_, i) => ({ kind: "conversation", role: "assistant", text: `message ${i} ${"y".repeat(1400)}` })),
+    { kind: "work", workKind: "file-change", status: "completed", change: { path: "trains.md" } },
+    { kind: "conversation", role: "user", initiator: "user", text: "NEWEST words" },
+  ]);
+  await t.tool("finish_task", { summary: "Half a table" }, "thr_2");
+  expect(await t.task()).toMatchObject({ state: "review", handOver: { to: "Pi", fullAccess: true }, earlier: [] });
+  t.limit("thr_2");
+
+  await t.call("hand_over", { id: t.id });
+  expect(t.unqueue).toHaveBeenCalledWith({ threadId: "thr_2", queuedMessageId: "q_thr_2" });
+  expect(t.unqueue.mock.invocationCallOrder[0]!).toBeLessThan(t.spawn.mock.invocationCallOrder.at(-1)!);
+  const started = t.spawn.mock.calls.at(-1)![0];
+  expect(started).toMatchObject({
+    providerId: "pi", model: "pi-default", reasoningLevel: "low", permissionMode: "full", environment: { type: "reuse", environmentId: "env_1" },
+    parentThreadId: "thr_1", title: "TRAVEL-1: Compare trains", pluginMetadata: { role: "task", taskLinkId: t.id },
+  });
+  for (const part of ["Paris to Rome", "A table exists", "[done] List trains", "[done] Compare prices", "Half a table", "trains.md", "NEWEST words", "Do not start over", "finish_task", "Another agent"])
+    expect(started.prompt).toContain(part);
+  expect(started.prompt).not.toContain("OLDEST");
+  // The user's own last request is not among the notes it is told to doubt.
+  expect(started.prompt.split("<notes-")[0]).toContain("still counts. Do it if it is not done yet:\nNEWEST words");
+  expect(started.prompt.length).toBeLessThan(8200);
+  expect(await t.task()).toMatchObject({ threadId: "thr_3", continuesAt: null, earlier: [{ threadId: "thr_2", agent: "Claude" }] });
+  expect(t.tracker.get("t1").status).toBe("in_progress");
+  expect(t.update).toHaveBeenCalledWith({ threadId: "thr_2", parentNotifications: "off" });
+  expect(await t.call("chat_page", { threadId: "thr_2" })).toMatchObject({ to: null, title: "Compare trains, earlier chat", channelId: t.channel });
+
+  // Only the new chat has the task.
+  expect(await t.instructions(started.pluginMetadata, "thr_3")).toContain("update_plan");
+  expect(await t.instructions(started.pluginMetadata, "thr_2")).not.toContain("finish_task");
+  await expect(t.tool("finish_task", { summary: "Late" }, "thr_2")).rejects.toThrow("not working on a task");
+  expect(t.tracker.get("t1").status).toBe("in_progress");
+  await t.tool("finish_task", { summary: "Whole table" }, "thr_3");
+  expect(await t.task()).toMatchObject({ state: "review", summary: "Whole table", handOver: { to: "Claude", fullAccess: false } });
+
+  await t.call("hand_over", { id: t.id });
+  expect(t.spawn.mock.calls.at(-1)![0]).toMatchObject({ providerId: "claude-code", model: "claude-code-default", permissionMode: "accept-edits" });
+  expect(await t.task()).toMatchObject({ threadId: "thr_4", earlier: [{ agent: "Claude" }, { threadId: "thr_3", agent: "Pi" }] });
+});
+
+test("a task is not handed over while something is still going on", async () => {
+  const t = await oneTask();
+  const refused = async (why: string) => {
+    await expect(t.call("hand_over", { id: t.id })).rejects.toThrow(why);
+    expect(t.spawn).toHaveBeenCalledTimes(2);
+  };
+  t.statuses.set("thr_2", "active");
+  expect(await t.task()).toMatchObject({ handOver: null });
+  await refused("agent is working");
+  t.statuses.set("thr_2", "idle");
+  t.pending.add("thr_2");
+  await refused("waits for your answer");
+  t.pending.clear();
+
+  const at = t.limit("thr_2");
+  t.queues.get("thr_2")!.push({ id: "q_user", payload: { kind: "message" }, sendAt: null, state: "queued", systemNotice: null });
+  await refused("Send or delete those first");
+  t.queues.get("thr_2")!.pop();
+  expect(t.unqueue).not.toHaveBeenCalled();
+  // A retry that cannot be deleted could later run beside the new agent.
+  t.unqueue.mockRejectedValueOnce(new Error("already claimed"));
+  await refused("already claimed");
+  expect(await t.task()).toMatchObject({ threadId: "thr_2", continuesAt: at });
+
+  t.queues.delete("thr_2");
+  t.statuses.set("thr_2", "idle");
+  await t.tool("create_subtask", { title: "Night trains", instructions: "Look", done_when: "Listed" }, "thr_2");
+  await expect(t.call("hand_over", { id: t.id })).rejects.toThrow("helpers are still open");
+  const helper = (await t.tasks()).find((each: any) => each.parentId);
+  await expect(t.call("hand_over", { id: helper.id })).rejects.toThrow("helper cannot be handed over");
+  await t.call("task_action", { id: t.id, action: "cancel" });
+  await expect(t.call("hand_over", { id: t.id })).rejects.toThrow("closed");
+});
+
+test("a task keeps its old chat when the new one cannot start", async () => {
+  const t = await oneTask();
+  t.limit("thr_2");
+  t.spawn.mockRejectedValueOnce(new Error("Pi is not signed in"));
+  await expect(t.call("hand_over", { id: t.id })).rejects.toThrow("Could not hand over to Pi: Pi is not signed in The planned retry was removed");
+  expect(await t.task()).toMatchObject({ threadId: "thr_2", state: "failed", earlier: [] });
+  await t.tool("finish_task", { summary: "Done after all" }, "thr_2");
+  expect(await t.task()).toMatchObject({ summary: "Done after all" });
 });
 
 test("Everything must name a real channel for a task", async () => {
@@ -1674,6 +1827,19 @@ test("a failed review says why and can be run again", async () => {
   reviewer.mockResolvedValueOnce(reply());
   await t.call("start_review", { id: t.id });
   await t.settled();
+});
+
+test("a task that waits for a retry is neither reviewed, shipped nor handed over during a review", async () => {
+  const t = await withRepo();
+  t.limit("thr_2");
+  await expect(t.call("ship", { id: t.id, on: true })).rejects.toThrow("still working");
+  await expect(t.call("start_review", { id: t.id })).rejects.toThrow("still working");
+  expect(reviewer).not.toHaveBeenCalled();
+  t.queues.delete("thr_2");
+  t.statuses.set("thr_2", "idle");
+  reviewer.mockReturnValueOnce(new Promise<string>(() => {}) as any);
+  await t.call("start_review", { id: t.id });
+  await expect(t.call("hand_over", { id: t.id })).rejects.toThrow("being reviewed or fixed");
 });
 
 test("shipping stops when the agent changes nothing, without asking the reviewer again", async () => {

@@ -83,6 +83,7 @@ Hearth also uses parts of bb's plugin API that are marked experimental. There is
 - **Off at first:** the morning brief, check-ins, channel summaries, Auto-fix and closing finished tasks automatically. Schedules made by an agent stay off until you switch them on.
 - **Scheduled work can run without asking.** This is so in channels with full access, and always with Pi, which has no approval mode.
 - **When agents push code:** after you press Ship or Only open it, ask for it in the chat, or send review findings while a request is open. With Auto-fix on, they push fixes without asking each time. Agents are told never to merge, but nothing technically blocks them.
+- **Usage limits:** bb can try a Claude chat again after a limit resets, and waits up to 6 hours by default. Hearth then shows **Continues at** and leaves it alone. To go on sooner, use **Hand over to Pi** on the task's page. Pi runs with full access, and you are told before you agree.
 - **Reviews use your agent's account.** A big change is read in up to 4 parts, and each fix is read again. Choose the reviewer in Everything's settings.
 - **Reviewing a link:** its repository must be a project in bb. Its code is read and never run.
 - **Automatic reviews** look for new requests every minute while bb runs, with your `gh` or `glab` sign-in. They use your agent's plan, up to the daily limit you set under Reviews. Being asked as part of a team does not count as being asked.

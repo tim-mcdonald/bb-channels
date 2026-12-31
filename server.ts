@@ -8,7 +8,7 @@ import { createConnectors } from "./connectors";
 import { listSessions, readSession } from "./sessions";
 import { BRIEFING, openStore } from "./store";
 import { createSchedules } from "./schedules";
-import { createReviews } from "./review";
+import { createReviews, timing } from "./review";
 import { createSummaries } from "./summaries";
 import { createWatch } from "./watch";
 import { createTasks, CODE_INSTRUCTIONS, environmentFor, HELPER_INSTRUCTIONS, LEAD_INSTRUCTIONS, TASK_INSTRUCTIONS } from "./tasks";
@@ -115,12 +115,15 @@ export default function plugin(bb: BbPluginApi) {
     // Anyone can write metadata, so it only selects a row and never reaches the instructions.
     const link = store.links.get(String(pluginMetadata.taskLinkId));
     // Task chats get no create_task. A task may start a few helpers, and those start nothing.
-    if (link && (link.threadId === null || link.threadId === thread.id))
+    if (link) {
+      // A chat that was handed over gets nothing. The new one asks before its id is saved.
+      if (link.threadId !== null && link.threadId !== thread.id && !tasks.handing(link.id)) return { tools: [], skills: [] };
       return {
         tools: link.parentId ? ["finish_task"] : ["finish_task", "update_plan", "create_subtask", "remember"],
         skills: [],
         instructions: [TASK_INSTRUCTIONS, link.parentId ? HELPER_INSTRUCTIONS : LEAD_INSTRUCTIONS, link.worktree && CODE_INSTRUCTIONS, remembered(link.channelId)].filter(Boolean).join("\n"),
       };
+    }
     // A review chat of an earlier version. Its tool is gone.
     if (pluginMetadata.reviewId) return { tools: [], skills: [] };
     const channel = store.get(String(pluginMetadata.channelId));
@@ -207,7 +210,7 @@ export default function plugin(bb: BbPluginApi) {
     const live = await liveThreads([threadId, ...open.flatMap((link) => link.threadId ?? [])]);
     const chat = live.get(threadId);
     // A running task reports to this chat, so a chat that will be copied or restarted has to wait for it.
-    const waits = open.some((link) => (link.threadId ? !["idle", "error", undefined].includes(live.get(link.threadId)?.status) : !link.lastError));
+    const waits = open.some((link) => (link.threadId ? !["idle", "error", undefined].includes(live.get(link.threadId)?.status) || !!live.get(link.threadId)?.retryAt : !link.lastError));
     const channel = need(id);
     const brief = fingerprint(channel);
     const onlyNotes = channel.providerId !== "pi" && store.brief(id)?.split(".")[0] === brief.split(".")[0];
@@ -270,7 +273,20 @@ export default function plugin(bb: BbPluginApi) {
     // bb accepts at most 200 ids per call.
     for (let i = 0; i < threadIds.length; i += 200)
       threads.push(...(await bb.sdk.threads.list({ threadIds: threadIds.slice(i, i + 200), limit: 200 })));
-    return new Map(threads.map((thread) => [thread.id, thread]));
+    // Only a chat that failed with something queued is asked for its queue.
+    const found = await Promise.all(
+      threads.map(async (thread) => ({ ...thread, retryAt: thread.status === "error" && thread.queuedWork !== "none" ? await retryAt(thread.id) : undefined })),
+    );
+    return new Map(found.map((thread) => [thread.id, thread]));
+  }
+  /** When bb tries a chat again after a limit. Unknown counts as not at all. */
+  async function retryAt(threadId: string): Promise<number | undefined> {
+    try {
+      const rows = await bb.sdk.threads.queuedMessages.list({ threadId });
+      return rows.find((row) => row.payload.kind === "retry" && row.state !== "failed_exhausted")?.sendAt ?? undefined;
+    } catch (error) {
+      bb.log.warn(`Could not read the queue of ${threadId}: ${message(error)}`);
+    }
   }
   const liveChats = (channels: Channel[]) => liveThreads(channels.flatMap((c) => c.threadId ?? []));
   type Live = Awaited<ReturnType<typeof liveThreads>> extends Map<string, infer T> ? T : never;
@@ -279,7 +295,7 @@ export default function plugin(bb: BbPluginApi) {
     if (switching.has(channel.id)) return "switching";
     if (!thread) return "none";
     if (thread.hasPendingInteraction) return "needs-input";
-    if (thread.status === "error") return "failed";
+    if (thread.status === "error") return thread.retryAt ? "working" : "failed";
     if (thread.status !== "idle") return "working";
     return thread.latestAttentionAt > (thread.lastReadAt ?? 0) ? "unread" : "idle";
   }
@@ -304,6 +320,7 @@ export default function plugin(bb: BbPluginApi) {
     const live = (await liveChats([channel])).get(channel.threadId ?? "");
     if (live && (newChat || NEEDS_NEW_CHAT.some((key) => channel[key] !== settings[key]))) {
       if (!newChat) return { result: "needs-new-chat" as const, id };
+      if (live.retryAt) throw new Error("The current chat goes on by itself when the limit resets. Wait for that, or delete the retry in the chat first.");
       if (live.hasPendingInteraction || !["idle", "error"].includes(live.status))
         throw new Error("The current chat is still working. Wait for it to finish or stop it first.");
       // Summarizing can take minutes, so the page follows progress through "changed".
@@ -342,7 +359,7 @@ export default function plugin(bb: BbPluginApi) {
     await connectors.apply(channelId, threadId);
     // The task does not wait for its checks.
     void reviews.started(threadId).catch((error) => bb.log.warn(`No checks for ${threadId}: ${message(error)}`));
-  });
+  }, (id) => reviews.underWay(id));
   const schedules = createSchedules(bb, store, tasks);
   const library = createLibrary(bb, store);
   const code = createCode(bb, store, tasks, liveThreads, schedules.settings);
@@ -362,6 +379,7 @@ export default function plugin(bb: BbPluginApi) {
         channels: channels.map((channel) => ({
           ...channel,
           status: statusOf(channel, live.get(channel.threadId ?? "")),
+          continuesAt: live.get(channel.threadId ?? "")?.retryAt ?? null,
           error: errors.get(channel.id) ?? null,
           outdated: outdated(channel),
           pastChats: store.pastChats(channel.id),
@@ -427,6 +445,14 @@ export default function plugin(bb: BbPluginApi) {
     },
 
     task_details: ({ id }) => tasks.details(id),
+
+    async hand_over({ id }) {
+      const old = store.links.get(id)?.threadId;
+      // A chat that hit a limit never went quiet, so its files are collected now.
+      if (old) await library.collect(old).catch((error) => bb.log.warn(`Could not look for new files: ${message(error)}`));
+      await tasks.handOver(id);
+      return null;
+    },
 
     async add_task({ channelId, text }) {
       const { threadId, name } = need(channelId);
@@ -658,6 +684,8 @@ export default function plugin(bb: BbPluginApi) {
     async chat_page({ threadId }) {
       const link = store.links.byThread(threadId);
       if (link) return { to: `task/${link.id}`, title: link.title, channelId: link.channelId };
+      const before = store.links.byEarlierChat(threadId);
+      if (before) return { to: null, title: `${before.title}, earlier chat`, channelId: before.channelId };
       const chat = store.latestCopy(threadId);
       const channel = store.get(store.channelOfChat(chat) ?? "");
       if (channel) return { to: channel.threadId === chat ? channel.id : null, title: `${channel.name}, past chat`, channelId: channel.id };
@@ -750,8 +778,10 @@ export default function plugin(bb: BbPluginApi) {
       for (const s of store.schedules.list()) if (s.channelId === id) await schedules.remove(s.id);
       const chats = store.chatsOf(id);
       const live = await liveThreads(chats);
-      for (const { id: threadId, status } of live.values())
+      for (const { id: threadId, status, retryAt } of live.values()) {
         if (!["idle", "error"].includes(status)) await bb.sdk.threads.stop({ threadId });
+        if (retryAt) await tasks.dropRetries(threadId);
+      }
       const tasksOfIt = store.links.list(id).map((task) => task.id);
       store.remove(id);
       await reviews.dropPictures(tasksOfIt).catch((error) => bb.log.warn(`Could not remove pictures of ${channel.name}: ${message(error)}`));
@@ -778,6 +808,8 @@ export default function plugin(bb: BbPluginApi) {
     waiters.get(thread.id)?.(null);
     reviews.quiet(thread.id);
     changed();
+    // bb queues a retry after a limit only once the thread has failed, so look again.
+    setTimeout(() => disposed || changed(), timing.settleMs);
   });
   // Nobody is watching the old chat while it is summarized, so do not wait on a question.
   bb.events.on("interaction.pending", ({ thread }) => {
