@@ -9,6 +9,7 @@ The way of working is inspired by Duet and Raycast Agents. No code was copied fr
 - **Everything:** one chat that knows all channels. Talk anything through there. Work that comes out of it becomes a task in the channel that fits. That channel follows it, gets the result, and is where you go on talking about it.
 - **Channels:** each has its own agent, model, permissions, project, color and icon. Channels can be grouped.
 - **Tasks:** see what is working, what needs you and what is done. A channel can close finished simple tasks automatically, while coding tasks wait for review. A big task can split among up to 6 helpers.
+- **Inbox:** one list of what needs you, what is ready to look at and what is good to know, with the risk of each reviewed change.
 - **Schedules:** repeating tasks, a morning brief, check-ins, quiet hours and a daily limit.
 - **Library and search:** the documents, pages, images and tables that agents make, and one search across everything.
 - **Coding tasks:** in a git project, each task works in its own worktree. Its changes, their review and its pull or merge request show beside the chat. **Ship** has the work reviewed and fixed, opens the request and watches it. You merge.
@@ -88,6 +89,7 @@ Hearth also uses parts of bb's plugin API that are marked experimental. There is
 - **Automatic reviews** look for new requests every minute while bb runs, with your `gh` or `glab` sign-in. They use your agent's plan, up to the daily limit you set under Reviews. Being asked as part of a team does not count as being asked.
 - **Checks of "Done when" run commands on this computer,** in the task's own copy of the project, and outside of what the agent itself may do. So you agree to them first, unless the channel already has full access. A page is opened without your sign-ins, only from this computer, and needs Google Chrome or another Chromium browser.
 - **Named reviewers** are one more run of your agent each, in every review that changes their files, automatic ones too. There can be 4. The daily limit counts reviews, not reviewers.
+- **Risk and the record:** the lowest risk comes from fixed rules about file names, size, checks and findings, so it can miss what a name does not show. Hearth only counts what you pressed: sending a review as Approve or Request changes, asking for findings to be fixed, or marking a reviewed task done. It never approves or merges by itself.
 - **Your own review rules:** put them in `.reviewloop.md` in the repository, on the branch changes merge into.
 - **Claude Code chats:** continuing one sends the end of what was said there to the agent that Everything uses, without tool output. The original is only read.
 - **Connectors are shared.** Adding or removing one affects all of bb. One you add from a channel starts switched off in the others.
@@ -110,6 +112,7 @@ All use Cmd+Option (Ctrl+Alt outside macOS). Change them in bb's Settings, under
 | N | New channel |
 | T | Switch between chat and tasks |
 | A | Add a task |
+| B | Inbox |
 | L | Library |
 | F | Search |
 

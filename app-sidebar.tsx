@@ -13,23 +13,13 @@ import { Icon } from "@/components/ui/icon";
 import { ListLoadingPlaceholder } from "@/components/ui/list-loading-placeholder";
 import { cn } from "@/lib/utils";
 import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
+import { inboxOf, isBlocked, STATUS, useLinked, waitingFor } from "./app-inbox";
 import { isClosed, STATES, StateIcon, useTasks } from "./app-tasks";
 import { PERSONAL_PROJECT, type ChannelView, type rpcContract } from "./contract";
 import { APPEAR, ChannelIcon, Count, IconButton, messageOf, NameForm, Problem, RightClick, Row, Spinner } from "./ui";
 
 export const PANEL = "channels";
 export const NEW = "new";
-
-const STATUS: Record<ChannelView["status"], string> = {
-  none: "No chat yet",
-  idle: "",
-  working: "Working",
-  "needs-input": "Needs input",
-  failed: "Failed",
-  unread: "New reply",
-  switching: "Starting a new chat",
-};
-export const isBlocked = (c: ChannelView) => !c.archived && (c.status === "needs-input" || c.status === "failed");
 
 export function useChannels(subPath: string) {
   const rpc = useRpc<typeof rpcContract>();
@@ -207,11 +197,7 @@ export function ChannelsSidebar({ subPath }: { subPath: string }) {
   const { tasks, waiting } = useTasks(subPath);
   const [allSessions, setAllSessions] = useState(false);
   const rpc = useRpc<typeof rpcContract>();
-  const [newReviews, setNewReviews] = useState(0);
-  // The Reviews page says so when they cannot be read.
-  const loadReviews = useCallback(() => void rpc.call("linked_reviews", null).then(({ reviews }) => setNewReviews(reviews.filter((r) => r.fresh).length), () => {}), [rpc]);
-  useEffect(loadReviews, [loadReviews]);
-  useRealtime("changed", loadReviews);
+  const { reviews } = useLinked(subPath);
   const coarse = usePointerCoarse();
   const [dragged, setDragged] = useState<string | null>(null);
   const [target, setTarget] = useState<Place | null>(null);
@@ -221,7 +207,7 @@ export function ChannelsSidebar({ subPath }: { subPath: string }) {
   if (!channels) return error ? <Problem>{error}</Problem> : <ListLoadingPlaceholder label="Loading channels" />;
 
   const known = channels.some((c) => c.id === id);
-  const selectedId = known || [NEW, "import", "chat", "tasks", "task", "reviews", "review", "library", "item", "search"].includes(id) ? id : "everything";
+  const selectedId = known || [NEW, "import", "chat", "inbox", "tasks", "task", "reviews", "review", "library", "item", "search"].includes(id) ? id : "everything";
   const count = (tasks: typeof waiting) => (
     <Count value={tasks.length} label={(n) => `${n} ${n === 1 ? "task" : "tasks"} waiting for you`} />
   );
@@ -312,15 +298,18 @@ export function ChannelsSidebar({ subPath }: { subPath: string }) {
         // Dropping here takes a channel out of its group.
         <div key={c.id} {...drop(() => ({ group: null, before: loose[0]?.id ?? null }))}>{row(c)}</div>
       ))}
+      <Row active={selectedId === "inbox"} onClick={() => open("inbox")}>
+        <Icon name="BellDot" className="size-6 shrink-0 p-1 text-muted-foreground" />
+        <span className="flex-1">Inbox</span>
+        <Count value={waitingFor(inboxOf({ waiting, channels, reviews }))} label={(n) => `${n} waiting for you`} />
+      </Row>
       <Row active={selectedId === "tasks" || (id === "task" && !sessions.some((t) => t.id === view))} onClick={() => open("tasks")}>
         <Icon name="ListTodo" className="size-6 shrink-0 p-1 text-muted-foreground" />
         <span className="flex-1">Tasks</span>
-        {count(waiting)}
       </Row>
       <Row active={selectedId === "reviews" || selectedId === "review"} onClick={() => open("reviews")}>
         <Icon name="GitPullRequest" className="size-6 shrink-0 p-1 text-muted-foreground" />
         <span className="flex-1">Reviews</span>
-        <Count value={newReviews} label={(n) => `${n} new ${n === 1 ? "review" : "reviews"}`} />
       </Row>
       <Row active={selectedId === "library" || selectedId === "item"} onClick={() => open("library")}>
         <Icon name="Folder" className="size-6 shrink-0 p-1 text-muted-foreground" />

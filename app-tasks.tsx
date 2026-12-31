@@ -17,6 +17,7 @@ import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ChatView } from "./chat-view";
+import { shared } from "./lib/shared";
 import { APPEAR, Bar, ChannelIcon, IconButton, messageOf, Problem, RightClick, Row, SectionLabel, Spinner, Tabs, TOUCH } from "./ui";
 
 // In the order they are listed: what needs the user comes first.
@@ -38,18 +39,6 @@ const byState = (a: TaskView, b: TaskView) => ORDER.indexOf(a.state) - ORDER.ind
 const openTasks = (tasks: TaskView[], channelId: string | null) =>
   tasks.filter((t) => !t.parentId && !isClosed(t) && (!channelId || t.channelId === channelId)).sort(byState);
 
-type Load = Promise<{ tasks: TaskView[] }>;
-const loads = new Map<string | null, Load>();
-/** The page, the sidebar and the badge all load after the same signal, so they share one request. It is let go at once, so a later signal never gets an older answer. */
-function loadTasks(also: string | null, call: () => Load): Load {
-  let load = loads.get(also);
-  if (!load) {
-    loads.set(also, (load = call()));
-    setTimeout(() => loads.delete(also), 0);
-  }
-  return load;
-}
-
 export function useTasks(subPath: string) {
   const rpc = useRpc<typeof rpcContract>();
   const [tasks, setTasks] = useState<TaskView[] | null>(null);
@@ -57,7 +46,7 @@ export function useTasks(subPath: string) {
   const also = /(?:^|\/)task\/([^/]+)/.exec(subPath)?.[1] ?? null;
   const refetch = useCallback(async () => {
     try {
-      setTasks((await loadTasks(also, () => rpc.call("tasks", also ? { also } : null))).tasks);
+      setTasks((await shared(`tasks:${also ?? ""}`, () => rpc.call("tasks", also ? { also } : null))).tasks);
       setError(null);
     } catch (cause) {
       setError(messageOf(cause));

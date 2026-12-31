@@ -363,6 +363,7 @@ export default function plugin(bb: BbPluginApi) {
           ...channel,
           status: statusOf(channel, live.get(channel.threadId ?? "")),
           error: errors.get(channel.id) ?? null,
+          at: live.get(channel.threadId ?? "")?.latestAttentionAt || null,
           outdated: outdated(channel),
           pastChats: store.pastChats(channel.id),
         })),
@@ -422,7 +423,8 @@ export default function plugin(bb: BbPluginApi) {
     },
 
     async tasks(input) {
-      return { tasks: await tasks.view(null, input?.also) };
+      const list = await tasks.view(null, input?.also);
+      return { tasks: list.map((task) => (task.state === "review" ? { ...task, risk: reviews.risk(task.id) } : task)) };
     },
 
     task_details: ({ id }) => tasks.details(id),
@@ -439,7 +441,9 @@ export default function plugin(bb: BbPluginApi) {
     },
 
     async task_action({ id, action }) {
+      const note = action === "done" ? reviews.pressed(id, "approved") : null;
       await tasks.act(id, action);
+      note?.();
       return null;
     },
 
@@ -508,7 +512,10 @@ export default function plugin(bb: BbPluginApi) {
     },
 
     async fix_findings({ id, findings }) {
+      // Only a press comes here. Ship and the other automatic paths call reviews.fix themselves.
+      const note = reviews.pressed(id, "changes");
       await reviews.fix(id, findings ?? undefined);
+      note();
       return null;
     },
 
@@ -522,7 +529,7 @@ export default function plugin(bb: BbPluginApi) {
     async refresh_review({ id }) {
       // Only an open review asks for this.
       const saved = store.reviews.get(id);
-      if (saved && (saved.doc?.finishedAt ?? 0) > saved.seenAt) {
+      if (saved && (saved.doc ? (saved.doc.finishedAt ?? 0) : saved.updatedAt) > saved.seenAt) {
         store.reviews.seen(id);
         changed();
       }
@@ -554,6 +561,8 @@ export default function plugin(bb: BbPluginApi) {
       watch.picked(id);
       return { id };
     },
+
+    track_record: () => store.verdicts.counts(),
 
     async remove_review({ id }) {
       const url = store.reviews.get(id)?.url;

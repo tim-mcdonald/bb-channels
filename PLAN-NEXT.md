@@ -39,12 +39,12 @@ Switch on a repository and its new requests are reviewed. See "Automatic reviews
 - **Tried:** bb can only take a picture of a page while its desktop app is open, so Hearth starts Chrome in the background itself.
 - **Left out for now:** clicking through a page, and recordings. A picture of one page is what could be made reliable.
 
-### 3. Findings that keep their history, and named reviewers (this branch)
+### 3. Findings that keep their history, and named reviewers (done)
 
 - Findings show as open, being fixed, fixed, dismissed or outdated, across rounds. Moved code is shown as moved.
 - Reviewers with a name and their own rules, such as security or database, for chosen paths.
 
-### 4. Inbox
+### 4. Inbox (this branch)
 
 - One list with three groups: needs you, ready to look at, for your information. It joins questions, finished tasks, reviews and stopped work, and replaces separate counts.
 - Fixed rules set the lowest possible risk and the model can only raise it. Never low: sign-in, secrets, data migrations, infrastructure, build and agent settings, lock files, big changes, failing checks, forks.

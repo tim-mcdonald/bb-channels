@@ -86,6 +86,7 @@ const render = (subPath: string, save?: (input: any) => unknown, component = app
       linked_reviews: () => ({ reviews: [{ id: "v1", url: pull.url, title: "Fix add", repo: "github.com/me/app", ref: "#7", author: "ann", state: "ready", open: 2, fresh: true, updatedAt: 1 }] }),
       auto_reviews: () => ({ repos: [{ repo: "github.com/me/app", on: false, error: null }], perDay: 20, skipped: [{ url: "https://github.com/me/app/pull/9", title: "Bump lib", repo: "github.com/me/app", ref: "#9", author: "bot", why: "Opened by a bot" }] }),
       set_auto_review: (input: unknown) => (actions.push(input), null),
+      track_record: () => ({ approve: 10, changes: 2 }),
       open_link: (input: unknown) => (actions.push(input), { id: "v2" }),
       ship: (input: unknown) => (actions.push(input), null),
       comment_line: (input: unknown) => (actions.push(input), null),
@@ -116,6 +117,10 @@ const renderSidebar = (subPath: string) => render(subPath, undefined, app.navPan
 test("the sidebar opens channels and shows what waits in each", async () => {
   const list = renderSidebar("");
   const travel = await list.findByRole("button", { name: /Travel.*Needs input.*2 tasks waiting/ });
+  // One number for all that waits: two tasks, a blocked chat and a new review. Tasks and Reviews have none of their own.
+  await list.findByRole("button", { name: /^Inbox.*4 waiting for you/ });
+  expect(list.getByRole("button", { name: "Tasks" })).toBeTruthy();
+  expect(list.getByRole("button", { name: "Reviews" })).toBeTruthy();
   // An empty address is Everything.
   expect(list.getByRole("button", { name: /^Everything/ }).getAttribute("aria-current")).toBe("page");
   fireEvent.click(travel);
@@ -232,9 +237,12 @@ test("bb's navigation counts waiting tasks and blocked channels", async () => {
   const seen: unknown[] = [];
   const Badge = () => (seen.push(app.navPanels[0]!.experimental_useBadge!()), null);
   const page = renderSlot({ ...app.navPanels[0]!, component: Badge }, { subPath: "" }, {
-    rpc: { list: () => ({ channels: [everything, channel] }), tasks: () => ({ tasks: [task] }) } as any,
+    rpc: {
+      list: () => ({ channels: [everything, channel] }), tasks: () => ({ tasks: [task] }),
+      linked_reviews: () => ({ reviews: [{ id: "v1", state: "error", unseen: true, fresh: false, repo: "r", ref: "#1", title: "x", url: "u", author: "a", open: 0, risk: null, updatedAt: 1 }] }),
+    } as any,
   });
-  await waitFor(() => expect(seen.at(-1)).toEqual({ count: 2, label: "2 waiting for you" }));
+  await waitFor(() => expect(seen.at(-1)).toEqual({ count: 3, label: "3 waiting for you" }));
   page.lifecycle.unmount();
 });
 
@@ -467,9 +475,6 @@ test("a repository is switched on for automatic reviews, and what was left alone
   fireEvent.click(list.getByRole("button", { name: "Review Bump lib now" }));
   await waitFor(() => expect(actions.at(-1)).toEqual({ url: "https://github.com/me/app/pull/9" }));
   list.lifecycle.unmount();
-  const sidebar = renderSidebar("");
-  await sidebar.findByRole("img", { name: "1 new review" });
-  sidebar.lifecycle.unmount();
 });
 
 test("a named reviewer is added from a starter, and a finding says who raised it and what happened to it", async () => {
@@ -666,4 +671,39 @@ test("a task shows its plan, and the list says what a working one is doing", asy
   const list = page.getByRole("region", { name: "Task list" });
   expect(list.textContent).toContain("Compare prices: 2 of 3 checked");
   page.lifecycle.unmount();
+});
+
+test("the inbox groups what waits, shows the risk in words and opens each thing", async () => {
+  const was = task.summary;
+  Object.assign(task, { risk: { level: "medium", reasons: ["Lock file: package-lock.json"] } });
+  const page = render("inbox");
+  try {
+    const group = async (name: string) => (await page.findByRole("region", { name })) as HTMLElement;
+    const titles = (el: HTMLElement) => Array.from(el.querySelectorAll(".line-clamp-2"), (each) => each.textContent);
+    await page.findByRole("heading", { name: "Inbox" });
+    expect(titles(await group("Needs you"))).toEqual(["Travel", "Quit early"]);
+    expect(titles(await group("Ready to look at"))).toEqual(["Compare trains", "Fix add"]);
+    expect(titles(await group("For your information"))).toEqual(["Packing", "Automatic reviews left 1 request alone"]);
+    expect((await group("Ready to look at")).textContent).toMatch(/Medium risk.*Lock file: package-lock\.json/);
+    await page.findByText("Hearth would have approved 12 changes. You asked for changes in 2 of them.");
+    for (const [name, to] of [[/^Compare trains/, "task/k1"], [/^Fix add/, "review/v1"], [/^Travel/, "c1"], [/Automatic reviews left/, "reviews"]] as const) {
+      fireEvent.click(page.getByRole("button", { name }));
+      expect(JSON.stringify(page.inspection.navigateCalls.at(-1))).toContain(`"${to}"`);
+    }
+  } finally {
+    Object.assign(task, { risk: undefined, summary: was });
+    page.lifecycle.unmount();
+  }
+});
+
+test("an empty inbox says so", async () => {
+  const empty = renderSlot(app.navPanels[0]!, { subPath: "inbox" }, {
+    rpc: {
+      list: () => ({ channels: [everything] }), tasks: () => ({ tasks: [] }), linked_reviews: () => ({ reviews: [] }), library: () => ({ items: [] }),
+      auto_reviews: () => ({ repos: [], perDay: 20, skipped: [] }), track_record: () => ({ approve: 0, changes: 0 }), schedules: () => ({ schedules: [] }),
+    } as any,
+  });
+  await empty.findByText("Nothing waits for you");
+  expect(empty.queryByText(/would have approved/)).toBeNull();
+  empty.lifecycle.unmount();
 });

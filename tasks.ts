@@ -302,6 +302,7 @@ export function createTasks(bb: BbPluginApi, store: Store, liveThreads: LiveThre
         threadId: live.has(link.threadId ?? "") ? link.threadId : null,
         code: link.worktree === 1,
         steps: stepsOf(link),
+        risk: null,
         updatedAt: tasks[i] ? Date.parse(tasks[i].updatedAt) : link.createdAt,
       };
     });

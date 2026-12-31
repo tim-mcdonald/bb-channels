@@ -370,3 +370,24 @@ test("open requests of both forges say who wrote them, whether they are drafts o
     exec.run = realRun;
   }
 });
+
+test("a request from another repository is marked as a fork", async () => {
+  const realRun = exec.run;
+  const read = async (cmd: "gh" | "glab", view: object) => {
+    exec.run = async (run, args) => {
+      if (run !== cmd) return NONE;
+      if (args[0] === "pr" || args[0] === "mr") return ok(view);
+      if (args[1] === "user") return ok({ login: "octocat" });
+      return ok(cmd === "gh" ? ghPage([], false) : glPage(1, false));
+    };
+    return (await loadPr(dir()))?.pr.fork;
+  };
+  try {
+    assert.equal(await read("gh", { ...ghView(), isCrossRepository: true }), true);
+    assert.equal(await read("gh", { ...ghView(), isCrossRepository: false }), false);
+    assert.equal(await read("glab", { ...glView, source_project_id: 2, target_project_id: 1 }), true);
+    assert.equal(await read("glab", { ...glView, source_project_id: 1, target_project_id: 1 }), false);
+  } finally {
+    exec.run = realRun;
+  }
+});

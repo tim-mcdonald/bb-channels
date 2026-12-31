@@ -16,13 +16,14 @@ import { Input } from "@/components/ui/input";
 import { ListLoadingPlaceholder } from "@/components/ui/list-loading-placeholder";
 import { SettingsRowList, SettingsSection, SettingsWithControl } from "@/components/ui/settings-section";
 import { Textarea } from "@/components/ui/textarea";
-import { ChannelActions, ChannelsSidebar, groupsOf, inOrder, isBlocked, NEW, PANEL, useChannels } from "./app-sidebar";
+import { ChannelActions, ChannelsSidebar, groupsOf, inOrder, NEW, PANEL, useChannels } from "./app-sidebar";
 import { cn } from "@/lib/utils";
 import { ConnectorSettings, ImportPage, MemorySettings } from "./app-reach";
 import { ProactiveSettings } from "./app-schedules";
 import { Changes, ReviewPage } from "./app-code";
 import { CheckSettings, ReviewsPage } from "./app-review";
 import { ItemPage, LibraryPage, useLibrary } from "./app-library";
+import { inboxOf, InboxPage, useLinked, waitingFor } from "./app-inbox";
 import { TaskList, TaskPage, useTasks } from "./app-tasks";
 import { ChatView } from "./chat-view";
 import { page, registerCommands } from "./commands";
@@ -622,7 +623,7 @@ function TabBar({ tab, waiting, open }: { tab: Tab; waiting: number; open: (tab:
   );
 }
 
-/** Routes: "" Everything, "<channel id>" chat, "<channel id>/settings", "<channel id>/group" to name a new group for it, "<channel id>/delete", "new", "new/<id of a channel in the same group>", "tasks", "tasks/<channel id>", "tasks/<channel id>/add", "task/<id>", "library", "library/<channel id>", "item/<id>", "item/<id>/rename", "item/<id>/schedule", "reviews", "review/<id of a task or of a review opened by its link>", "search", "import", "chat/<thread id>" for a chat without a page of its own. */
+/** Routes: "" Everything, "<channel id>" chat, "<channel id>/settings", "<channel id>/group" to name a new group for it, "<channel id>/delete", "new", "new/<id of a channel in the same group>", "inbox", "tasks", "tasks/<channel id>", "tasks/<channel id>/add", "task/<id>", "library", "library/<channel id>", "item/<id>", "item/<id>/rename", "item/<id>/schedule", "reviews", "review/<id of a task or of a review opened by its link>", "search", "import", "chat/<thread id>" for a chat without a page of its own. */
 function ChannelsPanel({ subPath }: { subPath: string }) {
   const navigate = useBbNavigate();
   const { channels, error, refetch } = useChannels(subPath);
@@ -670,7 +671,7 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
     const about = id === "tasks" || id === "library" ? view : id === "task" || id === "review" ? tasks.tasks?.find((t) => t.id === view)?.channelId : id;
     Object.assign(page, {
       open: true,
-      channelId: channels.find((c) => c.id === about)?.id ?? (id && !["tasks", "library", "reviews", "review", "search", "import"].includes(id) ? null : "everything"),
+      channelId: channels.find((c) => c.id === about)?.id ?? (id && !["inbox", "tasks", "library", "reviews", "review", "search", "import"].includes(id) ? null : "everything"),
       onTasks: id === "tasks",
       order: ["everything", ...inOrder(channels.filter((c) => c.kind === "channel")).map((c) => c.id)],
     });
@@ -681,6 +682,7 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
   const creating = id === NEW;
   const importing = id === "import";
   const reading = id === "chat";
+  const onInbox = id === "inbox";
   const reviewing = id === "review" && !!view;
   const onReviews = id === "reviews" || (id === "review" && !view);
   if (reviewing && !tasks.tasks && !tasks.error) return <ListLoadingPlaceholder label="Loading review" />;
@@ -695,10 +697,10 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
   // An unknown address opens Everything, like an empty one.
   const channel = channels.find((c) => c.id === (task?.channelId ?? reviewed?.channelId ?? item?.channelId ?? (reading ? chat?.channelId : null) ?? (onTasks || id === "library" ? view : id))) ?? everything;
   const settings = creating || (!task && !onTasks && !onLibrary && !item && !importing && !reading && !reviewing && view === "settings");
-  const chatting = !settings && !task && !onTasks && !onLibrary && !item && !importing && !reading && !reviewing && !onReviews;
+  const chatting = !settings && !task && !onTasks && !onLibrary && !item && !importing && !reading && !reviewing && !onReviews && !onInbox;
   const all = channel.kind === "everything";
   const newGroup = creating ? channels.find((c) => c.id === view)?.group : undefined;
-  const title = task ? task.title : reviewing ? "Review" : onReviews ? "Reviews" : item ? item.title : onLibrary ? (all ? "Library" : `${channel.name} library`) : reading ? (chat?.title ?? "Chat") : importing ? "Continue a Claude Code chat" : creating ? (newGroup ? `New channel in ${newGroup}` : "New channel") : onTasks ? (all ? "Tasks" : `${channel.name} tasks`) : channel.name;
+  const title = task ? task.title : reviewing ? "Review" : onInbox ? "Inbox" : onReviews ? "Reviews" : item ? item.title : onLibrary ? (all ? "Library" : `${channel.name} library`) : reading ? (chat?.title ?? "Chat") : importing ? "Continue a Claude Code chat" : creating ? (newGroup ? `New channel in ${newGroup}` : "New channel") : onTasks ? (all ? "Tasks" : `${channel.name} tasks`) : channel.name;
   const waiting = tasks.waiting.filter((t) => all || t.channelId === channel.id).length;
   const working =
     channel.status === "working" ||
@@ -779,7 +781,7 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
                     />
                   ) : (
                     <>
-                      {!creating && !importing && !onReviews && !(onLibrary && all) && <ChannelIcon channel={channel} className="ml-1" />}
+                      {!creating && !importing && !onInbox && !onReviews && !(onLibrary && all) && <ChannelIcon channel={channel} className="ml-1" />}
                       <span className="truncate">{title}</span>
                     </>
                   )}
@@ -814,7 +816,9 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
                 </Bar>
               )}
               {(menuError ?? error) && <Bar><Problem>{menuError ?? error}</Problem></Bar>}
-              {onReviews ? (
+              {onInbox ? (
+                <InboxPage channels={channels} tasks={tasks} open={open} />
+              ) : onReviews ? (
                 <ReviewsPage open={open} />
               ) : onLibrary ? (
                 <LibraryPage key={channel.id} library={library} channels={channels} channel={channel} focus={id === "search"} open={open} />
@@ -834,7 +838,7 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
               ) : (
                 <Chat key={channel.id} channel={channel} openSettings={openSettings} />
               )}
-              {!settings && !importing && !reading && !onReviews && (
+              {!settings && !importing && !reading && !onReviews && !onInbox && (
                 <TabBar
                   tab={onLibrary ? "library" : "chat"}
                   waiting={waiting}
@@ -862,8 +866,8 @@ function ChannelsPanel({ subPath }: { subPath: string }) {
 function useWaitingBadge() {
   const { channels } = useChannels("");
   const { waiting } = useTasks("");
-  const blocked = channels?.filter(isBlocked).length ?? 0;
-  const count = waiting.length + blocked;
+  const { reviews } = useLinked("");
+  const count = waitingFor(inboxOf({ waiting, channels: channels ?? [], reviews }));
   return count > 0 ? { count, label: `${count} waiting for you` } : null;
 }
 
