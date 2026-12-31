@@ -139,6 +139,8 @@ export type PullRequest = {
   checks: { passing: number; failing: number; pending: number };
   /** The signed-in GitHub user wrote it: GitHub takes only a comment review from them. */
   mine: boolean;
+  /** It comes from another repository. */
+  fork?: boolean;
   /** A GitLab merge request: its other two diff refs (the third is `headSha`), which a comment on a line names. */
   gitlab?: { base: string; start: string };
 };

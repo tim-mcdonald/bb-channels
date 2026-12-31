@@ -17,7 +17,8 @@ import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ChatView } from "./chat-view";
-import { APPEAR, Bar, ChannelIcon, IconButton, messageOf, Problem, RightClick, Row, SectionLabel, Spinner, Tabs, TOUCH } from "./ui";
+import { shared } from "./lib/shared";
+import { APPEAR, Bar, ChannelIcon, IconButton, messageOf, Problem, RightClick, RiskLabel, Row, SectionLabel, Spinner, Tabs, TOUCH } from "./ui";
 
 // In the order they are listed: what needs the user comes first.
 export const STATES: Record<TaskView["state"], string> = {
@@ -38,18 +39,6 @@ const byState = (a: TaskView, b: TaskView) => ORDER.indexOf(a.state) - ORDER.ind
 const openTasks = (tasks: TaskView[], channelId: string | null) =>
   tasks.filter((t) => !t.parentId && !isClosed(t) && (!channelId || t.channelId === channelId)).sort(byState);
 
-type Load = Promise<{ tasks: TaskView[] }>;
-const loads = new Map<string | null, Load>();
-/** The page, the sidebar and the badge all load after the same signal, so they share one request. It is let go at once, so a later signal never gets an older answer. */
-function loadTasks(also: string | null, call: () => Load): Load {
-  let load = loads.get(also);
-  if (!load) {
-    loads.set(also, (load = call()));
-    setTimeout(() => loads.delete(also), 0);
-  }
-  return load;
-}
-
 export function useTasks(subPath: string) {
   const rpc = useRpc<typeof rpcContract>();
   const [tasks, setTasks] = useState<TaskView[] | null>(null);
@@ -57,7 +46,7 @@ export function useTasks(subPath: string) {
   const also = /(?:^|\/)task\/([^/]+)/.exec(subPath)?.[1] ?? null;
   const refetch = useCallback(async () => {
     try {
-      setTasks((await loadTasks(also, () => rpc.call("tasks", also ? { also } : null))).tasks);
+      setTasks((await shared(`tasks:${also ?? ""}`, () => rpc.call("tasks", also ? { also } : null))).tasks);
       setError(null);
     } catch (cause) {
       setError(messageOf(cause));
@@ -198,9 +187,12 @@ export function TaskList({ tasks, items, error, channels, channel, selectedId, a
                   {ago(task.updatedAt)}
                 </time>
               </span>
-              <span className="block truncate text-xs text-muted-foreground">
-                <span className={TONE[task.state]}>{STATES[task.state]}</span>
-                {note && ` \u00b7 ${note}`}
+              <span className="flex gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                  <span className={TONE[task.state]}>{STATES[task.state]}</span>
+                  {note && ` \u00b7 ${note}`}
+                </span>
+                {task.risk && <RiskLabel level={task.risk} />}
               </span>
             </span>
           </Row>
@@ -509,6 +501,7 @@ export function TaskPage({ task, tasks, scope, open, onBack, extra, beside, refe
         {task.summary && <p className="line-clamp-2 whitespace-pre-line text-sm text-muted-foreground @3xl:line-clamp-4" title={task.summary}>{task.summary}</p>}
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className={cn("shrink-0", TONE[task.state])}>{STATES[task.state]}</span>
+          {task.risk && <RiskLabel level={task.risk} />}
           <span className="truncate">{[`Updated ${ago(task.updatedAt).replace(/\d.$/, "$& ago")}`, task.key].filter(Boolean).join(" \u00b7 ")}</span>
         </p>
       </div>

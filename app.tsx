@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { ListLoadingPlaceholder } from "@/components/ui/list-loading-placeholder";
 import { SettingsRowList, SettingsSection, SettingsWithControl } from "@/components/ui/settings-section";
 import { Textarea } from "@/components/ui/textarea";
-import { ChannelActions, ChannelsSidebar, groupsOf, inOrder, isBlocked, NEW, PANEL, useChannels } from "./app-sidebar";
+import { ChannelActions, ChannelsSidebar, groupsOf, inOrder, isBlocked, NEW, PANEL, useChannels, useNewReviews } from "./app-sidebar";
 import { cn } from "@/lib/utils";
 import { ConnectorSettings, ImportPage, MemorySettings } from "./app-reach";
 import { ProactiveSettings } from "./app-schedules";
@@ -863,7 +863,7 @@ function useWaitingBadge() {
   const { channels } = useChannels("");
   const { waiting } = useTasks("");
   const blocked = channels?.filter(isBlocked).length ?? 0;
-  const count = waiting.length + blocked;
+  const count = waiting.length + blocked + useNewReviews();
   return count > 0 ? { count, label: `${count} waiting for you` } : null;
 }
 

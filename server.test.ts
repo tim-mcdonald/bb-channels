@@ -187,7 +187,8 @@ async function setup() {
   const greet = (threadId: string) =>
     harness.behavior.emitThreadEvent("thread.idle", { thread: makeThreadResponse({ id: threadId }), lastAssistantText: "Ready" });
   const rows = (threadId: string, all: any[]) => chats.set(threadId, all);
-  return { git, disk, found, rows, talk, greet, markRead, summarize, archive, retry, tasks, tracker, callRpc, tool, startEverything, harness, statuses, pending, spawn, fork, stop, update, send, call, channels, find, create, instructions };
+    const verdicts = () => bb.storage.database().prepare("SELECT review_id AS id, round, level, would_approve AS would, did FROM verdicts").all();
+  return { verdicts, git, disk, found, rows, talk, greet, markRead, summarize, archive, retry, tasks, tracker, callRpc, tool, startEverything, harness, statuses, pending, spawn, fork, stop, update, send, call, channels, find, create, instructions };
 }
 
 test("starts with one Everything, which cannot be archived", async () => {
@@ -1880,10 +1881,90 @@ test("a pasted link is reviewed in a copy of its own, and nothing is sent before
   await expect(t.call("submit_review", { id, event: "APPROVE", body: "", findings: [] })).rejects.toThrow("commits you have not reviewed");
   expect(forge.postReview).toHaveBeenCalledTimes(1);
 
+  // The comment that was refused and the approval that never went are not noted.
+  expect(t.verdicts()).toEqual([{ id, round: 1, level: "medium", would: 0, did: "changes" }]);
+
   await t.call("remove_review", { id });
   expect(existsSync(folder)).toBe(false);
   expect(t.git("for-each-ref", "refs/hearth")).toBe("");
   expect(t.git("rev-parse", "HEAD")).toBe(head);
+
+  // A failed review waits until it was looked at, without counting as new.
+  onForge({ ...PULL, url, headSha: head, mine: false });
+  reviewer.mockReset();
+  reviewer.mockRejectedValueOnce(new Error("Claude is signed out"));
+  const again = await t.call("open_link", { url });
+  const listed = async () => (await t.call("linked_reviews", null)).reviews[0];
+  await vi.waitFor(async () => expect(await listed()).toMatchObject({ state: "error", fresh: false, unseen: true, risk: null }), 5000);
+  await t.call("refresh_review", { id: again.id });
+  expect(await listed()).toMatchObject({ unseen: false });
+});
+
+/** The task hands its work in. */
+const handIn = (t: Awaited<ReturnType<typeof withRepo>>) => {
+  const [id, task] = [...t.tracker][0]!;
+  t.tracker.set(id, { ...task, status: "in_review" });
+};
+
+test("a user's press is noted beside what Hearth would have done, and an automatic path is not", async () => {
+  const t = await withRepo();
+  reviewer.mockResolvedValue(reply({ findings: [wrong] }));
+  await t.call("ship", { id: t.id, on: true });
+  await vi.waitFor(async () => expect((await t.code()).autofix.note).toContain("changed nothing"), 5000);
+  // Ship sent the finding to the agent by itself.
+  expect(t.verdicts()).toEqual([]);
+  handIn(t);
+  expect(await t.tasks()).toMatchObject([{ state: "review", risk: "medium" }]);
+
+  await t.call("fix_findings", { id: t.id, findings: null });
+  await t.settled();
+  const noted = [{ id: t.id, round: 1, level: "medium", would: 0, did: "changes" }];
+  expect(t.verdicts()).toEqual(noted);
+  // Marking it done in the same round does not undo that changes were wanted.
+  await t.call("task_action", { id: t.id, action: "done" });
+  expect(t.verdicts()).toEqual(noted);
+  expect(await t.call("track_record", null)).toEqual({ approve: 0, changes: 0 });
+  expect(await t.tasks()).toMatchObject([{ state: "done", risk: null }]);
+});
+
+test("marking a clean task done counts as an approval Hearth would have given", async () => {
+  const t = await withRepo();
+  reviewer.mockResolvedValue(reply());
+  await t.call("start_review", { id: t.id });
+  await t.settled();
+  expect(await t.tasks()).toMatchObject([{ risk: null }]);
+  handIn(t);
+  expect(await t.tasks()).toMatchObject([{ state: "review", risk: "low" }]);
+  await t.call("task_action", { id: t.id, action: "done" });
+  expect(await t.call("track_record", null)).toEqual({ approve: 1, changes: 0 });
+  expect(forge.postReview).not.toHaveBeenCalled();
+  expect(forge.mergePr).not.toHaveBeenCalled();
+});
+
+test("the user's own comments do not count against what Hearth would have approved", async () => {
+  const t = await withRepo();
+  reviewer.mockResolvedValue(reply());
+  onForge({ ...PULL, mine: false, headSha: t.git("rev-parse", "HEAD"), checks: { passing: 1, failing: 0, pending: 0 } });
+  forge.postReview.mockResolvedValue({ inline: [] });
+  await t.call("start_review", { id: t.id });
+  await t.settled();
+  await t.call("comment_line", { id: t.id, hunk: "h1", line: 1, text: "Name it sum" });
+  await t.call("submit_review", { id: t.id, event: "REQUEST_CHANGES", body: "Please", findings: [] });
+  expect(await t.call("track_record", null)).toEqual({ approve: 0, changes: 1 });
+  await t.call("fix_findings", { id: t.id, findings: null });
+  await t.settled();
+  expect(t.verdicts()).toMatchObject([{ level: "low", would: 1, did: "changes" }]);
+});
+
+test("fixing only the user's own comment counts as changes Hearth would not have asked for", async () => {
+  const t = await withRepo();
+  reviewer.mockResolvedValue(reply());
+  await t.call("start_review", { id: t.id });
+  await t.settled();
+  await t.call("comment_line", { id: t.id, hunk: "h1", line: 1, text: "Name it sum" });
+  await t.call("fix_findings", { id: t.id, findings: null });
+  await t.settled();
+  expect(await t.call("track_record", null)).toEqual({ approve: 0, changes: 1 });
 });
 
 const API = "github.com/acme/api";

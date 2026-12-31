@@ -14,6 +14,7 @@ import * as guide from "./review/guide";
 import { draftPrompt, prove, readDraft, toChecks } from "./review/proof";
 import { plural, type Finding, type Proof, type ReviewEvent, type Review, type VerificationRun } from "./review/protocol";
 import { askReviewer, REVIEWERS, type Reviewer } from "./review/reviewer";
+import { failedCheck, judge, RESTARTED } from "./review/risk";
 import type { Store, TaskLink } from "./store";
 import type { createTasks, LiveThreads } from "./tasks";
 
@@ -29,9 +30,6 @@ export const timing = { settleMs: 3000 };
 const FINISH =
   "Commit the fixes on this branch. If it has an open pull or merge request, push to it. Never merge. Then call finish_task with what changed.";
 const reopened = (doc: Review) => doc.findings.map((f) => (f.status === "fixing" ? { ...f, status: "open" as const } : f));
-const RESTARTED = "bb restarted meanwhile.";
-const failedCheck = (doc: Review) =>
-  (doc.verification?.round === doc.round && ["failed", "error"].includes(doc.verification.status) && doc.verification.error !== RESTARTED) || !!doc.proof?.results.some((r) => r.status === "failed");
 const UNAPPROVED = "Look at the checks first. They run once you agree to them.";
 /** Why a proof is not complete, or null. */
 function unproven({ note, results }: Proof): string | null {
@@ -615,6 +613,26 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
     ).then((done) => update(id, (now) => ({ ...now, answers: now.answers?.map((a) => (a.id === entry.id ? { ...a, ...done } : a)) })));
   }
 
+  /** The risk of a ready review; null for any other. */
+  const risk = (id: string, doc = docOf(id)) => (doc?.state !== "ready" || busy.has(id) ? null : judge(doc).level);
+
+  /**
+   * Notes what the user did with a ready review, beside what Hearth would have done. It never acts on it.
+   * Call it before the action, which changes the review, and call what it returns once that worked.
+   */
+  function pressed(id: string, did: "approved" | "changes", doc = docOf(id)) {
+    return () => {
+      try {
+        if (doc?.state !== "ready") return;
+        // The user's own comments are why they asked for changes, not something Hearth had seen.
+        const { level, wouldApprove } = judge({ ...doc, findings: doc.findings.filter((f) => f.source !== "you") });
+        store.verdicts.save({ reviewId: id, round: doc.round, level, wouldApprove, did });
+      } catch (error) {
+        bb.log.warn(`Could not note the verdict on ${id}: ${message(error)}`);
+      }
+    };
+  }
+
   /** Sends the user's review to GitHub or GitLab, with the findings they ticked. */
   async function submit(id: string, event: ReviewEvent, body: string, ids: string[]): Promise<string> {
     if (submitting.has(id)) throw new Error("A review is already being sent.");
@@ -631,11 +649,14 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
       const chosen = guide.postable(doc).filter((f) => ids.includes(f.id));
       const draft = guide.reviewDraft(doc, body, chosen);
       if (event !== "APPROVE" && !draft.body && !draft.comments.length) throw new Error("Write something or tick a finding first.");
+      // From before it was sent: an approval can set off a merge.
+      const note = event === "COMMENT" ? null : pressed(id, event === "APPROVE" ? "approved" : "changes", doc);
       const sent = await postReview((await subjectOf(id)).folder, pr, event, draft);
       // GitLab takes it in parts. If a later one failed, only what went counts as sent.
       const went = new Set(sent.error ? sent.inline : chosen.map((f) => f.id));
       update(id, (now) => ({ ...now, findings: now.findings.map((f) => (went.has(f.id) ? { ...f, posted: true } : f)) }));
       if (sent.error) throw new Error(sent.error);
+      note?.();
       await refresh(id).catch(() => {});
       return `Sent to ${pr.gitlab ? "GitLab" : "GitHub"}.`;
     } finally {
@@ -651,7 +672,7 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
       for (const { id, doc } of store.reviews.unfinished()) {
         update(id, (now) => ({
           ...now,
-          ...(now.state === "reviewing" ? { state: "error" as const, error: `${RESTARTED} Review again.`, findings: reopened(now) } : {}),
+          ...(now.state === "reviewing" ? { state: "error" as const, error: `${RESTARTED} Review again.`, finishedAt: Date.now(), findings: reopened(now) } : {}),
           ...(now.verification?.status === "running" ? { verification: { ...now.verification, status: "error" as const, error: RESTARTED } } : {}),
           ...(now.proof?.state === "running" ? { proof: { ...now.proof, state: "done" as const, note: RESTARTED } } : {}),
           ...(now.answers ? { answers: now.answers.map((a) => (a.answer || a.error ? a : { ...a, error: RESTARTED })) } : {}),
@@ -741,6 +762,8 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
     comment,
     ask,
     submit,
+    risk,
+    pressed,
     view(id: string, since: number): ReviewView {
       const saved = store.reviews.get(id);
       const doc = saved?.doc ?? null;
@@ -756,18 +779,25 @@ export function createReviews(bb: BbPluginApi, store: Store, tasks: ReturnType<t
       };
     },
     linked: (): LinkedReview[] =>
-      store.reviews.linked().map(({ id, url, doc, updatedAt, seenAt }) => ({
-        id,
-        url: url!,
-        title: doc?.pr?.title ?? url!,
-        repo: repoOf(url!) ?? "",
-        ref: doc?.pr ? guide.prRef(doc.pr) : "",
-        author: doc?.pr?.author ?? "",
-        state: busy.has(id) ? "reviewing" : (doc?.state ?? "error"),
-        open: doc ? guide.fixTargets(doc).length : 0,
-        fresh: doc?.state === "ready" && !busy.has(id) && (doc.finishedAt ?? 0) > seenAt,
-        updatedAt,
-      })),
+      store.reviews.linked().map(({ id, url, doc, updatedAt, seenAt }) => {
+        const state = busy.has(id) ? "reviewing" : (doc?.state ?? "error");
+        // A review that never got as far as a result still has to be seen once.
+        const unseen = state !== "reviewing" && (doc ? (doc.finishedAt ?? 0) : updatedAt) > seenAt;
+        return {
+          id,
+          url: url!,
+          title: doc?.pr?.title ?? url!,
+          repo: repoOf(url!) ?? "",
+          ref: doc?.pr ? guide.prRef(doc.pr) : "",
+          author: doc?.pr?.author ?? "",
+          state,
+          open: doc ? guide.fixTargets(doc).length : 0,
+          fresh: state === "ready" && unseen,
+          unseen,
+          risk: risk(id, doc),
+          updatedAt,
+        };
+      }),
     settings: async (channelId: string) => ({ reviewer: await setting(), check: await checkOf(channelId), prove: await proving(channelId) }),
     named,
     async saveNamed(reviewers: guide.Named[]) {

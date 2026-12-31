@@ -83,9 +83,10 @@ const render = (subPath: string, save?: (input: any) => unknown, component = app
       suggest_checks: (input: unknown) => (actions.push(input), null),
       save_checks: (input: unknown) => (actions.push(input), null),
       check_picture: () => "data:image/png;base64,AAAA",
-      linked_reviews: () => ({ reviews: [{ id: "v1", url: pull.url, title: "Fix add", repo: "github.com/me/app", ref: "#7", author: "ann", state: "ready", open: 2, fresh: true, updatedAt: 1 }] }),
+      linked_reviews: () => ({ reviews: [{ id: "v1", url: pull.url, title: "Fix add", repo: "github.com/me/app", ref: "#7", author: "ann", state: "ready", open: 2, fresh: true, unseen: true, risk: "critical", updatedAt: 1 }] }),
       auto_reviews: () => ({ repos: [{ repo: "github.com/me/app", on: false, error: null }], perDay: 20, skipped: [{ url: "https://github.com/me/app/pull/9", title: "Bump lib", repo: "github.com/me/app", ref: "#9", author: "bot", why: "Opened by a bot" }] }),
       set_auto_review: (input: unknown) => (actions.push(input), null),
+      track_record: () => ({ approve: 10, changes: 2 }),
       open_link: (input: unknown) => (actions.push(input), { id: "v2" }),
       ship: (input: unknown) => (actions.push(input), null),
       comment_line: (input: unknown) => (actions.push(input), null),
@@ -228,13 +229,17 @@ test("a channel can close finished tasks automatically", async () => {
   page.lifecycle.unmount();
 });
 
-test("bb's navigation counts waiting tasks and blocked channels", async () => {
+test("bb's navigation counts waiting tasks, blocked channels and reviews not seen yet", async () => {
   const seen: unknown[] = [];
   const Badge = () => (seen.push(app.navPanels[0]!.experimental_useBadge!()), null);
   const page = renderSlot({ ...app.navPanels[0]!, component: Badge }, { subPath: "" }, {
-    rpc: { list: () => ({ channels: [everything, channel] }), tasks: () => ({ tasks: [task] }) } as any,
+    rpc: {
+      list: () => ({ channels: [everything, channel] }), tasks: () => ({ tasks: [task] }),
+      // A new one, a failed one nobody saw, and one that was seen.
+      linked_reviews: () => ({ reviews: [{ state: "ready", fresh: true, unseen: true }, { state: "error", fresh: false, unseen: true }, { state: "error", fresh: false, unseen: false }] }),
+    } as any,
   });
-  await waitFor(() => expect(seen.at(-1)).toEqual({ count: 2, label: "2 waiting for you" }));
+  await waitFor(() => expect(seen.at(-1)).toEqual({ count: 4, label: "4 waiting for you" }));
   page.lifecycle.unmount();
 });
 
@@ -666,4 +671,36 @@ test("a task shows its plan, and the list says what a working one is doing", asy
   const list = page.getByRole("region", { name: "Task list" });
   expect(list.textContent).toContain("Compare prices: 2 of 3 checked");
   page.lifecycle.unmount();
+});
+
+test("a task in review and a linked review carry their risk, and the Reviews page the record", async () => {
+  Object.assign(task, { risk: "low" });
+  try {
+    const list = render("tasks/c1");
+    expect((await list.findByRole("button", { name: /Compare trains/ })).textContent).toContain("Low risk");
+    list.lifecycle.unmount();
+    const page = render("task/k1");
+    await waitFor(() => expect(page.getByRole("heading", { name: "Compare trains" }).parentElement!.textContent).toContain("Low risk"));
+    page.lifecycle.unmount();
+  } finally {
+    Object.assign(task, { risk: undefined });
+  }
+  const reviews = render("reviews");
+  expect((await reviews.findByRole("button", { name: /Fix add/ })).textContent).toContain("Critical risk");
+  await reviews.findByText("Hearth would have approved 12 changes. You asked for changes in 2 of them.");
+  reviews.lifecycle.unmount();
+});
+
+test("a review shows the judged risk, the reviewer's words and what keeps it from being lower", async () => {
+  Object.assign(reviewDoc, { risk: { level: "low", explanation: "Only a sum." } });
+  try {
+    const page = render("review/v1");
+    await page.findByText("Medium risk.");
+    expect(page.getAllByText("Only a sum.")).toHaveLength(1);
+    const why = page.getByRole("list", { name: "Why the risk is not lower" });
+    expect(Array.from(why.children, (li) => li.textContent)).toEqual(["Checks are failing", "Bugs or warnings are still open"]);
+    page.lifecycle.unmount();
+  } finally {
+    Object.assign(reviewDoc, { risk: undefined });
+  }
 });

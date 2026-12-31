@@ -143,6 +143,13 @@ export function Count({ value, label }: { value: number; label: (value: number) 
   );
 }
 
+const RISK = { low: "text-success-foreground", medium: "text-warning-text", high: "text-destructive-text", critical: "text-destructive-text" };
+
+/** The same words and colors in every list. */
+export function RiskLabel({ level }: { level: keyof typeof RISK }) {
+  return <span className={cn("shrink-0 text-xs font-semibold", RISK[level])}>{level[0]!.toUpperCase() + level.slice(1)} risk</span>;
+}
+
 /** Mixed with the text color, so any channel color stays visible in light and dark. */
 export const tint = (color: string) => `color-mix(in oklab, ${color} 78%, var(--foreground))`;
 

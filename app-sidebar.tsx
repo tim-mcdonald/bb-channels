@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
 import { isClosed, STATES, StateIcon, useTasks } from "./app-tasks";
 import { PERSONAL_PROJECT, type ChannelView, type rpcContract } from "./contract";
+import { shared } from "./lib/shared";
 import { APPEAR, ChannelIcon, Count, IconButton, messageOf, NameForm, Problem, RightClick, Row, Spinner } from "./ui";
 
 export const PANEL = "channels";
@@ -30,6 +31,18 @@ const STATUS: Record<ChannelView["status"], string> = {
   switching: "Starting a new chat",
 };
 export const isBlocked = (c: ChannelView) => !c.archived && (c.status === "needs-input" || c.status === "failed");
+
+/** Reviews that finished, or failed, since the user last looked at them. */
+export function useNewReviews() {
+  const rpc = useRpc<typeof rpcContract>();
+  const [count, setCount] = useState(0);
+  // The Reviews page says so when they cannot be read.
+  const load = useCallback(() => void shared("linked_reviews", () => rpc.call("linked_reviews", null)).then(({ reviews }) => setCount(reviews.filter((r) => r.unseen).length), () => {}), [rpc]);
+  const connection = useRealtimeConnectionState();
+  useEffect(load, [load, connection]);
+  useRealtime("changed", load);
+  return count;
+}
 
 export function useChannels(subPath: string) {
   const rpc = useRpc<typeof rpcContract>();
@@ -207,11 +220,7 @@ export function ChannelsSidebar({ subPath }: { subPath: string }) {
   const { tasks, waiting } = useTasks(subPath);
   const [allSessions, setAllSessions] = useState(false);
   const rpc = useRpc<typeof rpcContract>();
-  const [newReviews, setNewReviews] = useState(0);
-  // The Reviews page says so when they cannot be read.
-  const loadReviews = useCallback(() => void rpc.call("linked_reviews", null).then(({ reviews }) => setNewReviews(reviews.filter((r) => r.fresh).length), () => {}), [rpc]);
-  useEffect(loadReviews, [loadReviews]);
-  useRealtime("changed", loadReviews);
+  const newReviews = useNewReviews();
   const coarse = usePointerCoarse();
   const [dragged, setDragged] = useState<string | null>(null);
   const [target, setTarget] = useState<Place | null>(null);

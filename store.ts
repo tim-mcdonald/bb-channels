@@ -176,6 +176,16 @@ export const MIGRATIONS = [
   `UPDATE change_reviews SET seen_at = updated_at`,
   // What must be true for a task to be done, as JSON. Null when nobody asked for checks.
   `ALTER TABLE task_links ADD COLUMN checks TEXT`,
+  // What the user did with each round of a review, beside what Hearth would have done. Kept when the review is removed.
+  `CREATE TABLE verdicts (
+    review_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    level TEXT NOT NULL,
+    would_approve INTEGER NOT NULL,
+    did TEXT NOT NULL CHECK (did IN ('approved', 'changes')),
+    at INTEGER NOT NULL,
+    PRIMARY KEY (review_id, round)
+  )`,
 ];
 
 /** Raise this when a tool's own description or inputs change. Other changes to what a chat is told are noticed by themselves. */
@@ -536,6 +546,24 @@ export function openStore(storage: BbPluginApi["storage"]) {
       db.prepare("INSERT INTO dismissed_findings (repo, patterns) VALUES (?, ?) ON CONFLICT DO UPDATE SET patterns = excluded.patterns").run(repo, JSON.stringify(patterns)),
   };
 
+  const verdicts = {
+    /** Asking for changes stays: a later approval of the same round does not undo that the user wanted some. */
+    save: (v: { reviewId: string; round: number; level: string; wouldApprove: boolean; did: "approved" | "changes" }) =>
+      db
+        .prepare(
+          `INSERT INTO verdicts (review_id, round, level, would_approve, did, at) VALUES (@reviewId, @round, @level, @wouldApprove, @did, @at)
+           ON CONFLICT (review_id, round) DO UPDATE SET level = excluded.level, would_approve = excluded.would_approve, did = excluded.did, at = excluded.at WHERE verdicts.did <> 'changes'`,
+        )
+        .run({ ...v, wouldApprove: v.wouldApprove ? 1 : 0, at: Date.now() }),
+    /** The rounds Hearth would have approved, by what the user did. */
+    counts: () =>
+      db
+        .prepare<[], { approve: number; changes: number }>(
+          "SELECT COUNT(*) FILTER (WHERE did = 'approved') AS approve, COUNT(*) FILTER (WHERE did = 'changes') AS changes FROM verdicts WHERE would_approve = 1",
+        )
+        .get()!,
+  };
+
   const requestsWhere = (rest: string, ...values: string[]) =>
     db.prepare<string[], WatchedRequest>(`SELECT ${REQUEST_COLUMNS} FROM watched_requests ${rest}`).all(...values);
   const watched = {
@@ -567,6 +595,7 @@ export function openStore(storage: BbPluginApi["storage"]) {
     memories,
     connectors,
     reviews,
+    verdicts,
     library,
     schedules,
     searchTasks(words: string[]) {

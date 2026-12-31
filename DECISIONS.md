@@ -217,6 +217,16 @@ Choices and findings that differ from PLAN.md.
 - **One that fails is named** in the review, and the review goes on. Silence would read as "nothing found".
 - **They are the user's own and the same everywhere.** Rules of one repository belong in its `.reviewloop.md`, which only the main reviewer gets.
 
+## Risk and the record
+
+- **No Inbox page.** One was built and dropped: it repeated Tasks, and the rest already shows on channels and Reviews. The risk went onto those pages instead.
+- **Fixed rules only raise the risk** to medium, so a model cannot call a change to sign-in or a lock file low, and its higher judgment always stands.
+- **Rules go by file names and the review's own facts.** Whole path parts and words are matched, so `author.ts` is not sign-in code. A risky change in an innocently named file is missed.
+- **Lists show only the level.** The review shows the reviewer's words and the rules that apply.
+- **The verdict is a note, not a gate.** It is saved per review and round, only on the user's own press, and judged as the review was before the press. Ship, Auto-fix and closing tasks by themselves are not noted. Asking for changes is not undone by a later approval of the same round.
+- **The user's own line comments are left out** of that judgment, or asking for changes would always look expected.
+- **Limits:** comments, and approvals made on GitHub or GitLab, are not seen. Without a round of review there is nothing to note. Changes asked for by writing in a task's chat are not noted, and commits made after a task's last review are only noticed once its review is opened.
+
 ## Proof of done
 
 - **Who writes the checks:** the reviewer, from the task's own words, in the project's folder and not in the task's. It has not seen the work, so it cannot write checks that fit whatever was made. The agent never sees a way to change them.

@@ -50,7 +50,7 @@ const THREADS = `query($owner: String!, $repo: String!, $number: Int!, $after: S
 const MAX_THREAD_PAGES = 50;
 
 async function github(cwd: string, linked?: string): Promise<Found | null> {
-  const fields = "number,title,url,state,isDraft,baseRefName,headRefOid,reviewDecision,statusCheckRollup,author,headRefName,mergeable,mergeStateStatus";
+  const fields = "number,title,url,state,isDraft,baseRefName,headRefOid,reviewDecision,statusCheckRollup,author,headRefName,mergeable,mergeStateStatus,isCrossRepository";
   const view = await json("gh", ["pr", "view", ...(linked ? [linked] : []), "--json", fields], cwd);
   const at = prParts(view?.url);
   if (!view || !at) return null;
@@ -70,6 +70,7 @@ async function github(cwd: string, linked?: string): Promise<Found | null> {
     decision: (["approved", "changes_requested", "review_required"] as const).find((d) => d === String(view.reviewDecision).toLowerCase()) ?? "",
     checks: checks(view.statusCheckRollup),
     mine: false,
+    fork: view.isCrossRepository === true,
   };
   const threadPage = (after?: string) =>
     json(
@@ -213,6 +214,7 @@ async function gitlab(cwd: string, linked?: string): Promise<Found | null> {
     },
     // Authorship only: GitLab decides by project settings whether an author may approve, so approval is not blocked on it.
     mine: viewer !== "" && viewer.toLowerCase() === String(obj(view.author).username ?? "").toLowerCase(),
+    fork: view.source_project_id !== view.target_project_id,
     gitlab: { base: String(refs.base_sha ?? ""), start: String(refs.start_sha ?? "") },
   };
   const threads: Thread[] = [];

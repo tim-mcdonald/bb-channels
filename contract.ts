@@ -56,6 +56,8 @@ export const stepSchema = z.object({
 });
 export type Step = z.infer<typeof stepSchema>;
 
+const riskSchema = z.enum(["low", "medium", "high", "critical"]);
+
 export const taskViewSchema = z.object({
   id: z.string(),
   key: z.string().nullable(),
@@ -71,6 +73,8 @@ export const taskViewSchema = z.object({
   code: z.boolean(),
   /** Its plan. Empty when the agent made none. */
   steps: z.array(stepSchema),
+  /** Of its own changes, when it waits for review and that is ready. */
+  risk: riskSchema.nullable(),
   updatedAt: z.number(),
 });
 export type TaskView = z.infer<typeof taskViewSchema>;
@@ -178,6 +182,10 @@ export const linkedReviewSchema = z.object({
   open: z.number(),
   /** It finished after the user last looked at it. */
   fresh: z.boolean(),
+  /** It finished or failed after the user last looked at it. */
+  unseen: z.boolean(),
+  /** Null unless it is ready. */
+  risk: riskSchema.nullable(),
   updatedAt: z.number(),
 });
 export type LinkedReview = z.infer<typeof linkedReviewSchema>;
@@ -297,6 +305,8 @@ export const rpcContract = defineRpcContract({
   submit_review: { input: idInput.extend({ event: z.enum(["COMMENT", "APPROVE", "REQUEST_CHANGES"]), body: z.string().max(20_000), findings: z.array(z.string()).max(200) }), output: z.string() },
   linked_reviews: { input: z.null(), output: z.object({ reviews: z.array(linkedReviewSchema) }) },
   open_link: { input: z.object({ url: z.string().trim().min(1).max(500) }), output: z.object({ id: z.string() }) },
+  /** The rounds Hearth would have approved, by what the user did. */
+  track_record: { input: z.null(), output: z.object({ approve: z.number(), changes: z.number() }) },
   remove_review: { input: idInput, output: z.null() },
   auto_reviews: { input: z.null(), output: autoReviewsSchema },
   set_auto_review: { input: z.object({ repo: z.string().min(1).max(300), on: z.boolean() }), output: z.null() },
